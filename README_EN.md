@@ -12,7 +12,7 @@
   <img alt="Side" src="https://img.shields.io/badge/Side-Client%20required,%20server%20optional-blue">
   <img alt="Java" src="https://img.shields.io/badge/Java-17%2B%20%7C%2021%2B-yellow">
   <img alt="Version" src="https://img.shields.io/badge/Version-2.3.16-informational">
-  <img alt="Downloads" src="https://img.shields.io/github/downloads/E33EPUS/E33Chat/total">
+  <img alt="Downloads" src="https://img.shields.io/github/downloads/NoWordz/E33Chat-Mod/total">
   <img alt="License" src="https://img.shields.io/badge/License-MIT-brightgreen">
 </p>
 
@@ -51,7 +51,7 @@ E33Chat is a chat-enhancement mod that rebuilds the vanilla chat HUD in a chat-a
 | Fabric API | Per platform | Any compatible version (1.21.1) |
 | CustomSkinLoader | Optional | Shows offline players' heads |
 
-1. Download the JAR for your platform from [Releases](https://github.com/E33EPUS/E33Chat/releases)
+1. Download the JAR for your platform from [Releases](https://github.com/NoWordz/E33Chat-Mod/releases)
 2. Drop it into `.minecraft/mods/` (match your loader — do not mix platform JARs)
 3. Launch the game
 
@@ -228,24 +228,17 @@ Server config: `saves/<world>/serverconfig/e33chat-server.toml` (Fabric: `.json`
 ## Building from source
 
 ```bash
-git clone https://github.com/E33EPUS/E33Chat.git
-cd E33Chat
-
-# Forge 1.20.1 (default branch)
-./gradlew build
-
-# NeoForge 1.21.1
-git checkout Neoforge-1.21.1
-./gradlew build
-
-# Fabric 1.21.1
-git checkout Fabric-1.21.1
-./gradlew build
+git clone https://github.com/NoWordz/E33Chat-Mod.git
+cd E33Chat-Mod
+python tools/verify_targets.py
+(cd platforms/1.20.1-forge && bash gradlew build)
+(cd platforms/1.21.1-neoforge && bash gradlew build)
+(cd platforms/1.21.1-fabric && bash gradlew build)
 ```
 
 - Forge 1.20.1: Java 17+, supports `--offline`; NeoForge / Fabric: Java 21+
 - Run tests: `./gradlew cleanTest test --offline -PrunTests` (Forge / NeoForge need `-PrunTests`; Fabric does not)
-- The three branches are isomorphic — keep changes in sync across all three (the README is the same text in all three repos too)
+- All targets share one branch. Run tests from the corresponding platform directory.
 
 ---
 
@@ -257,7 +250,7 @@ The full bilingual changelog lives in [CHANGELOG.md](CHANGELOG.md).
 
 ## Reporting issues
 
-Open an [Issue](https://github.com/E33EPUS/E33Chat/issues) and include versions, loader, mod list, `latest.log`, screenshots or video, and reproduction steps.
+Open an [Issue](https://github.com/NoWordz/E33Chat-Mod/issues) and include versions, loader, mod list, `latest.log`, screenshots or video, and reproduction steps.
 
 ---
 

@@ -108,8 +108,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          find build/libs -name "*.jar" ! -name "*sources*" \
-            -exec cp {} "$GITHUB_WORKSPACE/dist/" \;
+          cp "build/libs/${{ matrix.jar }}" "$GITHUB_WORKSPACE/dist/"
           count=$(find "$GITHUB_WORKSPACE/dist" -name "*.jar" | wc -l)
           if [ "$count" -ne 1 ]; then
             echo "::error::期望恰好一个发布 jar，实际 $count 个"

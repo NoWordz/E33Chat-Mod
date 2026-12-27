@@ -1,0 +1,234 @@
+package com.niuqu.e33chat.ui;
+
+import com.niuqu.e33chat.render.*;
+
+import com.niuqu.e33chat.config.ChatBubbleConfig;
+import com.niuqu.e33chat.render.Appearance;
+import com.niuqu.e33chat.render.ChatBubbleTheme;
+import com.niuqu.e33chat.render.PanelBackground;
+import com.niuqu.e33chat.render.RoundRectRenderer;
+import com.niuqu.e33chat.texture.ColoredTextureRenderer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+
+/**
+ * Framing editor for the custom chat-panel background (2.4.12, client-only).
+ *
+ * The panel is a tall narrow column, so a normal picture loses its sides to the
+ * cover crop and there was no way to say which part should survive. This screen
+ * shows the whole picture with a selection box locked to the panel's aspect
+ * ratio: drag inside the box to move it, scroll to tighten, Confirm writes
+ * {@code panel_bg_crop} (normalized center + zoom, so it survives the panel
+ * changing shape) and Cancel leaves the config untouched.
+ */
+public class PanelCropScreen extends EcScreen {
+
+    private static final int PAD = UiTokens.FRAME;
+    private static final int BTN_H = 20;
+    private static final int BTN_W = 90;
+    private static final float MIN_ZOOM = 1f;
+    private static final float MAX_ZOOM = 8f;
+
+    private final Screen parent;
+
+    private float centerX, centerY, zoom;
+
+    // Layout
+    private int imgX, imgY, dispW, dispH;
+    private int btnCancelX, btnConfirmX, btnY;
+    private boolean dragging;
+
+    public PanelCropScreen(Screen parent) {
+        super(Component.translatable("e33chat.crop.title"));
+        this.parent = parent;
+        PanelBackground.Crop c = PanelBackground.parseCrop(ChatBubbleConfig.PANEL_BG_CROP.get());
+        this.centerX = c.centerX();
+        this.centerY = c.centerY();
+        this.zoom = c.zoom();
+    }
+
+    @Override
+    protected void layoutScreen() {
+        // The decode+upload is asynchronous and only the chat panel used to kick
+        // it off, so opening this screen straight from the settings screen left
+        // it showing nothing at all. Start it here, and if it is still in flight
+        // the render pass keeps re-running init (cheap) until the size is known.
+        PanelBackground.ensureLoaded();
+        lastKnownSize = PanelBackground.imageWidth() * 10000 + PanelBackground.imageHeight();
+        layout();
+    }
+
+    private int lastKnownSize = -1;
+
+    @Override
+    public void tick() {
+        // Wait for the picture: without this the screen stays blank forever when
+        // it was opened before the first frame ever drew the chat panel.
+        if (PanelBackground.available()) {
+            int now = PanelBackground.imageWidth() * 10000 + PanelBackground.imageHeight();
+            if (now != lastKnownSize) {
+                lastKnownSize = now;
+                rebuildWidgets();
+            }
+        }
+        super.tick();
+    }
+
+    private void layout() {
+        int texW = PanelBackground.imageWidth();
+        int texH = PanelBackground.imageHeight();
+        int availH = height - PAD * 2 - BTN_H - UiTokens.MARGIN;
+        int availW = width - PAD * 2;
+        if (texW <= 0 || texH <= 0) {
+            dispW = dispH = 0;
+            imgX = imgY = 0;
+        } else {
+            float scale = Math.min((float) availW / texW, (float) availH / texH);
+            // Never blow a small picture up past its own size; it only looks worse.
+            scale = Math.min(scale, 1f);
+            dispW = Math.max(1, Math.round(texW * scale));
+            dispH = Math.max(1, Math.round(texH * scale));
+            imgX = (width - dispW) / 2;
+            imgY = PAD + (availH - dispH) / 2;
+        }
+        btnY = height - PAD - BTN_H;
+        btnConfirmX = width/2 + UiTokens.LG/2;
+        btnCancelX = btnConfirmX - BTN_W - UiTokens.LG;
+    }
+
+    /**
+     * The selection box in screen coordinates: source rect in picture space,
+     * scaled by the picture's own on-screen scale.
+     */
+    private int[] selectionScreenRect() {
+        int texW = PanelBackground.imageWidth();
+        int texH = PanelBackground.imageHeight();
+        if (texW <= 0 || texH <= 0 || dispW <= 0) return null;
+        float aspect = PanelBackground.lastTargetAspect();
+        // Integer stand-ins for the panel's shape keep sourceRect's maths intact.
+        int targetW = Math.max(1, Math.round(aspect * 10000f));
+        int targetH = 10000;
+        int[] src = PanelBackground.sourceRect(texW, texH, targetW, targetH,
+            new PanelBackground.Crop(centerX, centerY, zoom));
+        float scale = (float) dispW / texW;
+        int sx = imgX + Math.round(src[0] * scale);
+        int sy = imgY + Math.round(src[1] * scale);
+        int sw = Math.max(1, Math.round(src[2] * scale));
+        int sh = Math.max(1, Math.round(src[3] * scale));
+        return new int[]{sx, sy, sw, sh};
+    }
+
+    @Override
+    public void renderContent(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        renderBackground(g, mouseX, mouseY, partialTick);
+        ChatBubbleTheme.Colors c = Appearance.snapshot();
+
+        ResourceLocation tex = PanelBackground.textureId();
+        if (tex != null && dispW > 0) {
+            // The whole picture, unscaled by any crop: the point of the editor is
+            // to see what is being left out.
+            ColoredTextureRenderer.drawWithAlpha(g, tex, imgX, imgY, dispW, dispH,
+                0f, 0f, PanelBackground.imageWidth(), PanelBackground.imageHeight(),
+                PanelBackground.imageWidth(), PanelBackground.imageHeight(), 1f);
+        } else {
+            // Never leave the user staring at an empty screen: say why it is empty.
+            String reason = PanelBackground.failed() ? "e33chat.crop.failed"
+                : PanelBackground.loading() ? "e33chat.crop.loading" : "e33chat.crop.no_image";
+            String msg = Component.translatable(reason).getString();
+            UiLabel.centered(g, msg, width/2, height/2, width-2*PAD, PanelBackground.failed() ? 0xFFFF6666 : c.textSecondary());
+        }
+
+        int[] sel = selectionScreenRect();
+        if (sel != null) {
+            // Dim everything the panel will NOT show.
+            int dim = 0x99000000;
+            com.niuqu.e33chat.render.RoundRectRenderer.rect(g, imgX, imgY, imgX + dispW, sel[1], dim);
+            com.niuqu.e33chat.render.RoundRectRenderer.rect(g, imgX, sel[1] + sel[3], imgX + dispW, imgY + dispH, dim);
+            com.niuqu.e33chat.render.RoundRectRenderer.rect(g, imgX, sel[1], sel[0], sel[1] + sel[3], dim);
+            com.niuqu.e33chat.render.RoundRectRenderer.rect(g, sel[0] + sel[2], sel[1], imgX + dispW, sel[1] + sel[3], dim);
+            // Selection border: 1px, white, plus corner ticks so the shape reads.
+            int border = 0xFFFFFFFF;
+            com.niuqu.e33chat.render.RoundRectRenderer.rect(g, sel[0], sel[1], sel[0] + sel[2], sel[1] + 1, border);
+            com.niuqu.e33chat.render.RoundRectRenderer.rect(g, sel[0], sel[1] + sel[3] - 1, sel[0] + sel[2], sel[1] + sel[3], border);
+            com.niuqu.e33chat.render.RoundRectRenderer.rect(g, sel[0], sel[1], sel[0] + 1, sel[1] + sel[3], border);
+            com.niuqu.e33chat.render.RoundRectRenderer.rect(g, sel[0] + sel[2] - 1, sel[1], sel[0] + sel[2], sel[1] + sel[3], border);
+        }
+
+        // Hint + buttons
+        String hint = Component.translatable("e33chat.crop.hint").getString();
+        UiLabel.centered(g, hint, DesktopLabels.Style.META, width/2, btnY-UiTokens.XL, width-2*PAD, c.textSecondary());
+
+        boolean hoverCancel = over(mouseX, mouseY, btnCancelX, btnY, BTN_W, BTN_H);
+        boolean hoverConfirm = over(mouseX, mouseY, btnConfirmX, btnY, BTN_W, BTN_H);
+        String cancelLabel = Component.translatable("gui.cancel").getString();
+        String confirmLabel = Component.translatable("gui.done").getString();
+        action(g, c, "cancel", cancelLabel, btnCancelX, btnY, BTN_W, BTN_H, hoverCancel, false);
+        action(g, c, "confirm", confirmLabel, btnConfirmX, btnY, BTN_W, BTN_H, hoverConfirm, true);
+    }
+
+    @Override
+    public boolean logicalClicked(double mouseX, double mouseY, int button) {
+        if (button != 0) return super.logicalClicked(mouseX, mouseY, button);
+        if (over(mouseX, mouseY, btnCancelX, btnY, BTN_W, BTN_H)) {
+            onClose();
+            return true;
+        }
+        if (over(mouseX, mouseY, btnConfirmX, btnY, BTN_W, BTN_H)) {
+            ChatBubbleConfig.PANEL_BG_CROP.set(
+                PanelBackground.formatCrop(new PanelBackground.Crop(centerX, centerY, zoom)));
+            Minecraft.getInstance().setScreen(parent);
+            return true;
+        }
+        int[] sel = selectionScreenRect();
+        if (sel != null && over(mouseX, mouseY, sel[0], sel[1], sel[2], sel[3])) {
+            dragging = true;
+            return true;
+        }
+        return super.logicalClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean logicalDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (dragging && dispW > 0 && dispH > 0) {
+            // Screen delta -> normalized picture delta. Clamped so a stray drag can
+            // never push the window off the picture (sourceRect clamps again too).
+            centerX = Mth.clamp(centerX + (float) dragX / dispW, 0f, 1f);
+            centerY = Mth.clamp(centerY + (float) dragY / dispH, 0f, 1f);
+            return true;
+        }
+        return super.logicalDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean logicalReleased(double mouseX, double mouseY, int button) {
+        dragging = false;
+        return super.logicalReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean logicalScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (scrollY != 0) {
+            zoom = Mth.clamp(zoom * (1f + 0.12f * (float) scrollY), MIN_ZOOM, MAX_ZOOM);
+            return true;
+        }
+        return super.logicalScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    private static boolean over(double mx, double my, int x, int y, int w, int h) {
+        return mx >= x && mx <= x + w && my >= y && my <= y + h;
+    }
+
+    @Override
+    public void onClose() {
+        Minecraft.getInstance().setScreen(parent);
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+}

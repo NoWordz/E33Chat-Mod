@@ -1,13 +1,16 @@
 {
   "required": true,
   "minVersion": "0.8",
-  "package": "com.niuqu.chatbubble.mixin",
+  "package": "com.niuqu.e33chat.mixin",
   "compatibilityLevel": "JAVA_17",
   "refmap": "mixins.e33chat.refmap.json",
   "client": [
     "ChatComponentMixin",
     "ChatListenerMixin",
     "CommandSuggestionsMixin",
+    "CommandUsageAccessor",
+    "CommandPanelMixin",
+    "EditorAccessor",
     "MouseHandlerAccessor",
     "AwtHeadlessHackMixin"
   ]

@@ -24,9 +24,9 @@
 ### Task 1: Add pure selection model and unit tests (all three repos)
 
 **Files:**
-- Create (all three): `src/main/java/com/niuqu/chatbubble/render/TextSpan.java`
-- Create (all three): `src/main/java/com/niuqu/chatbubble/render/ChatTextSelection.java`
-- Create (all three): `src/test/java/com/niuqu/chatbubble/render/ChatTextSelectionTest.java`
+- Create (all three): `src/main/java/com/niuqu/e33chat/render/TextSpan.java`
+- Create (all three): `src/main/java/com/niuqu/e33chat/render/ChatTextSelection.java`
+- Create (all three): `src/test/java/com/niuqu/e33chat/render/ChatTextSelectionTest.java`
 
 **Interfaces:**
 - Produces:
@@ -49,7 +49,7 @@
 Create `ChatTextSelectionTest.java` in each repo:
 
 ```java
-package com.niuqu.chatbubble.render;
+package com.niuqu.e33chat.render;
 
 import org.junit.jupiter.api.Test;
 import java.util.List;
@@ -133,10 +133,10 @@ Expected: compile errors because `TextSpan` / `ChatTextSelection` do not exist.
 
 - [ ] **Step 3: Implement `TextSpan`**
 
-Create `src/main/java/com/niuqu/chatbubble/render/TextSpan.java`:
+Create `src/main/java/com/niuqu/e33chat/render/TextSpan.java`:
 
 ```java
-package com.niuqu.chatbubble.render;
+package com.niuqu.e33chat.render;
 
 public record TextSpan(int messageIndex, int lineIndex, int kind,
                        int x, int y, int w, int h,
@@ -159,10 +159,10 @@ public record TextSpan(int messageIndex, int lineIndex, int kind,
 
 - [ ] **Step 4: Implement `ChatTextSelection`**
 
-Create `src/main/java/com/niuqu/chatbubble/render/ChatTextSelection.java`:
+Create `src/main/java/com/niuqu/e33chat/render/ChatTextSelection.java`:
 
 ```java
-package com.niuqu.chatbubble.render;
+package com.niuqu.e33chat.render;
 
 import java.util.List;
 
@@ -277,9 +277,9 @@ Run the same test commands as Step 2. Expected: BUILD SUCCESSFUL, `ChatTextSelec
 - [ ] **Step 6: Commit in all three repos**
 
 ```bash
-git add src/main/java/com/niuqu/chatbubble/render/TextSpan.java \
-        src/main/java/com/niuqu/chatbubble/render/ChatTextSelection.java \
-        src/test/java/com/niuqu/chatbubble/render/ChatTextSelectionTest.java
+git add src/main/java/com/niuqu/e33chat/render/TextSpan.java \
+        src/main/java/com/niuqu/e33chat/render/ChatTextSelection.java \
+        src/test/java/com/niuqu/e33chat/render/ChatTextSelectionTest.java
 git commit -m "feat: add text selection model and tests"
 ```
 
@@ -288,8 +288,8 @@ git commit -m "feat: add text selection model and tests"
 ### Task 2: Forge/Neo renderer records selectable text spans
 
 **Files:**
-- Modify (Forge): `D:\MDK\src\main\java\com\niuqu\chatbubble\render\ChatMessageRenderer.java`
-- Modify (NeoForge): `D:\MDK-1.21.1\src\main\java\com\niuqu\chatbubble\render\ChatMessageRenderer.java`
+- Modify (Forge): `D:\MDK\src\main\java\com\niuqu\e33chat\render\ChatMessageRenderer.java`
+- Modify (NeoForge): `D:\MDK-1.21.1\src\main\java\com\niuqu\e33chat\render\ChatMessageRenderer.java`
 - Test: no new test; existing `ChatMessageRendererTest` still passes.
 
 **Interfaces:**
@@ -544,8 +544,8 @@ Run Forge/Neo test commands. Expected: BUILD SUCCESSFUL.
 - [ ] **Step 13: Commit in Forge and NeoForge**
 
 ```bash
-git add src/main/java/com/niuqu/chatbubble/render/ChatMessageRenderer.java \
-        src/main/java/com/niuqu/chatbubble/render/ChatBubbleScreen.java
+git add src/main/java/com/niuqu/e33chat/render/ChatMessageRenderer.java \
+        src/main/java/com/niuqu/e33chat/render/ChatBubbleScreen.java
 git commit -m "feat: record selectable text spans in forge and neoforge renderer"
 ```
 
@@ -554,7 +554,7 @@ git commit -m "feat: record selectable text spans in forge and neoforge renderer
 ### Task 3: Fabric renderer records selectable text spans
 
 **Files:**
-- Modify: `D:\MDKF\src\main\java\com\niuqu\chatbubble\ChatBubbleScreen.java`
+- Modify: `D:\MDKF\src\main\java\com\niuqu\e33chat\ChatBubbleScreen.java`
 
 **Interfaces:**
 - Consumes: `TextSpan`, `ChatTextSelection` from Task 1.
@@ -755,7 +755,7 @@ Run `cmd.exe //c ".\gradlew.bat test --offline"`. Expected: BUILD SUCCESSFUL.
 - [ ] **Step 9: Commit**
 
 ```bash
-git add src/main/java/com/niuqu/chatbubble/ChatBubbleScreen.java
+git add src/main/java/com/niuqu/e33chat/ChatBubbleScreen.java
 git commit -m "feat: record selectable text spans in fabric renderer"
 ```
 
@@ -764,8 +764,8 @@ git commit -m "feat: record selectable text spans in fabric renderer"
 ### Task 4: Forge/Neo mouse interaction and Ctrl+C copy
 
 **Files:**
-- Modify (Forge): `D:\MDK\src\main\java\com\niuqu\chatbubble\render\ChatBubbleScreen.java`
-- Modify (NeoForge): `D:\MDK-1.21.1\src\main\java\com\niuqu\chatbubble\render\ChatBubbleScreen.java`
+- Modify (Forge): `D:\MDK\src\main\java\com\niuqu\e33chat\render\ChatBubbleScreen.java`
+- Modify (NeoForge): `D:\MDK-1.21.1\src\main\java\com\niuqu\e33chat\render\ChatBubbleScreen.java`
 
 **Interfaces:**
 - Consumes: `textSpans`, `textSelection` fields from Task 2, `TextSpan`, `ChatTextSelection`.
@@ -915,7 +915,7 @@ Run Forge/Neo test commands. Expected: BUILD SUCCESSFUL.
 - [ ] **Step 9: Commit in Forge and NeoForge**
 
 ```bash
-git add src/main/java/com/niuqu/chatbubble/render/ChatBubbleScreen.java
+git add src/main/java/com/niuqu/e33chat/render/ChatBubbleScreen.java
 git commit -m "feat: drag-select and ctrl-c for chat text on forge and neoforge"
 ```
 
@@ -924,7 +924,7 @@ git commit -m "feat: drag-select and ctrl-c for chat text on forge and neoforge"
 ### Task 5: Fabric mouse interaction and Ctrl+C copy
 
 **Files:**
-- Modify: `D:\MDKF\src\main\java\com\niuqu\chatbubble\ChatBubbleScreen.java`
+- Modify: `D:\MDKF\src\main\java\com\niuqu\e33chat\ChatBubbleScreen.java`
 
 **Interfaces:**
 - Consumes: `textSpans`, `textSelection` fields from Task 3, `TextSpan`, `ChatTextSelection`.
@@ -1071,7 +1071,7 @@ Run `cmd.exe //c ".\gradlew.bat test --offline"`. Expected: BUILD SUCCESSFUL.
 - [ ] **Step 9: Commit**
 
 ```bash
-git add src/main/java/com/niuqu/chatbubble/ChatBubbleScreen.java
+git add src/main/java/com/niuqu/e33chat/ChatBubbleScreen.java
 git commit -m "feat: drag-select and ctrl-c for chat text on fabric"
 ```
 

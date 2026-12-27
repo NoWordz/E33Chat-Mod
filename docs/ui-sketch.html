@@ -1,0 +1,86 @@
+<!doctype html><meta charset=utf-8><title>E33Chat · 界面草图 01</title>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;font:2vh 'Microsoft YaHei',sans-serif;color:var(--ink);--ink:#f4f3ef;--sub:#adb8c8;--base:#141923ee;--side:#101420b8;--tile:#303847;--mint:#91e4c1;--own:#96dfbf;--line:#ffffff16}body.light{--ink:#322f23;--sub:#6e6858;--base:#fff7e2f5;--side:#eae0c5ad;--tile:#fffdf5;--mint:#236750;--own:#b7e7c7;--line:#533f221c}canvas{position:absolute;width:100%;height:100%;image-rendering:pixelated;z-index:-1}main,nav,aside,section,header,footer,.row,button,.bar{display:flex}main{height:100vh;width:min(112vh,100vw);background:var(--base);backdrop-filter:blur(10px);box-shadow:1vh 0 4vh #10163144}nav,aside,section{flex-direction:column}nav,aside{background:var(--side);border-right:1px solid var(--line)}nav{width:7.6vh;align-items:center;padding:2vh 0;gap:2vh}aside{width:31vh;padding:0 1vh}section{flex:1;min-width:0}header,.bar{height:8vh;align-items:center;gap:1vh;padding:0 2vh}header{border-bottom:1px solid var(--line)}b{font-size:2.25vh}small,time{color:var(--sub);font-size:1.55vh}button,input{color:inherit;font:inherit;background:none;border:0;min-width:0}button{align-items:center;justify-content:center;cursor:pointer;padding:1vh;border-radius:1vh;gap:1vh}button:hover,.on{background:#80cdb62b}img{width:2.6vh;height:2.6vh;image-rendering:pixelated}svg{width:4.7vh;height:4.7vh;border-radius:.9vh;flex:none}nav svg{margin-bottom:2vh}.grow{flex:1}.bar{padding:0 1vh}.search,footer{background:var(--tile);border-radius:1.2vh;display:flex;align-items:center;padding:1vh;gap:1vh}.search{margin:0 .6vh 2vh}.search img{width:2vh;height:2vh}.entry{height:8.7vh;text-align:left;gap:1.3vh}.entry span{flex:1}.entry small{display:block;margin-top:.5vh}.entry time{align-self:flex-start;margin-top:.6vh}#log{flex:1;overflow:auto;padding:2vh 2.4vh;scrollbar-width:thin}time{display:block;text-align:center}.row{gap:1.3vh;margin:2.2vh 0}.me{flex-direction:row-reverse}.me div{text-align:right}p{margin:.5vh 0 0;background:var(--tile);padding:1.25vh 1.7vh;border-radius:.4vh 1.7vh 1.7vh;line-height:1.55;text-align:left;overflow-wrap:anywhere;white-space:pre-wrap}.me p{background:var(--own);color:#16392f;border-radius:1.7vh .4vh 1.7vh 1.7vh}.row div{max-width:79%}blockquote{margin:0 0 1vh;border-left:.35vh solid currentColor;padding-left:1vh;opacity:.72;font-size:1.75vh}footer{margin:0 2vh 2vh}input{outline:none;flex:1}#send{background:#43876e;padding:1.1vh 1.6vh;color:white}.compact{width:min(65vh,100vw)}.compact nav,.compact aside{display:none}#mode{font-size:1.7vh;color:var(--mint)}#cross{position:absolute;top:50%;left:50%;width:2vh;height:2px;background:white;z-index:-1}#cross:after{content:'';position:absolute;inset:0;background:white;transform:rotate(90deg)}@media(max-aspect-ratio:9/10){nav{display:none}aside{width:23vh}.entry time,.entry small{display:none}}@media(max-aspect-ratio:7/10){aside{display:none}}
+body{--base:#101622ca;--glass:#10182480;--float:#303947ed}
+body.light{--base:#fff6dcd1;--glass:#fff7e2a1;--float:#fffdf5f0}
+main{backdrop-filter:blur(2vh) saturate(.8)}
+section{position:relative}
+header,footer{position:absolute;z-index:1;backdrop-filter:blur(1.6vh)}
+header{inset:0 0 auto;background:var(--glass)}
+footer{inset:auto 2vh 2vh;margin:0;background:var(--float);box-shadow:0 .6vh 2vh #10142125,inset 0 0 0 1px var(--line)}
+#log{padding-block:10vh 12vh;scroll-padding-block:10vh 12vh}
+[hidden]{display:none!important}
+main{overflow:hidden;transition:width .29s cubic-bezier(.22,.8,.28,1)}
+#side{display:flex;flex:none;width:38.6vh;overflow:hidden;transition:width .29s cubic-bezier(.22,.8,.28,1)}
+#side nav,#side aside{display:flex;flex:none;transition:transform .29s cubic-bezier(.22,.8,.28,1),opacity .22s}
+.compact #side{width:0}.compact #side>*{transform:translateX(-38.6vh);opacity:0}
+footer{display:block;padding:1.1vh 1.4vh}
+.tools,.editor,#chip,#picker,.tools button{display:flex;align-items:center;gap:.65vh}
+.tools{padding-bottom:.65vh}.tools button,.reply{padding:.65vh}.tools img,.reply img{width:2.4vh;height:2.4vh}
+.tools small{margin-left:auto;font-size:1.45vh}.editor input{padding-left:.6vh}input::placeholder{color:var(--sub)}
+#chip{background:var(--side);border-radius:1vh;padding:.4vh .8vh;margin-bottom:.6vh;font-size:1.75vh}
+#chip strong{color:var(--mint);white-space:nowrap}#excerpt{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--sub)}
+#cancel{color:var(--sub);padding:.6vh;flex:none}#cancel:before,#cancel:after{content:'';width:1.8vh;height:2px;background:currentColor;transform:rotate(45deg)}#cancel:after{position:absolute;transform:rotate(-45deg)}
+#picker{position:absolute;bottom:calc(100% + 1vh);left:0;max-width:100%;padding:1vh;flex-wrap:wrap;background:var(--tile);border-radius:1.4vh;box-shadow:0 .5vh 3vh #0004}
+.reply{align-self:center;opacity:0}.row:hover .reply,.reply:focus-visible,.selected .reply{opacity:1}.selected p{outline:2px solid var(--mint);outline-offset:2px}.row div{max-width:74%}.row{margin:1.6vh 0}p{cursor:pointer}blockquote{overflow-wrap:anywhere;max-height:5.6vh;overflow:hidden}
+#log{padding-bottom:var(--pad,18vh);scroll-padding-bottom:var(--pad,18vh)}
+@media(max-aspect-ratio:9/10){#side{position:absolute;inset:8vh auto 0 0;background:var(--base);z-index:3;max-width:100%}#side aside{width:min(31vh,calc(100vw - 7.6vh))}.tools small{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<canvas id=bg height=180></canvas><div id=cross></div><main id=panel><div id=side><nav id=rail></nav><aside><div class=bar><b class=grow>会话</b><small>E33Chat</small></div><label class=search><i data-i=search></i><input id=find placeholder=搜索会话></label><div id=list></div></aside></div><section><header><b id=title></b><small id=meta class=grow></small><button title=切换主题 id=theme data-i=theme></button><button id=mode>紧凑</button></header><div id=log></div><footer>
+<div id=picker hidden></div>
+<div id=chip hidden><i data-i=quote></i><strong id=author></strong><span id=excerpt class=grow></span><button id=cancel title=取消引用 aria-label=取消引用></button></div>
+<div class=tools>
+<button data-i=emoji title=颜文字 aria-label=颜文字></button>
+<button data-i=profile title=提及玩家 aria-label=提及玩家></button>
+<button data-i=quick_chat title=快捷短语 aria-label=快捷短语></button>
+<button data-i=quote title=引用消息 aria-label=引用消息></button>
+<small id=hint>点击气泡即可引用</small></div>
+<div class=editor><input id=draft placeholder=发送消息…><button id=send>发送</button></div></footer></section></main>
+<script>
+function scene(){let w=bg.width=Math.ceil(innerWidth*180/innerHeight),c=bg.getContext('2d'),r=(x,y,a,b,k)=>{c.fillStyle=k;c.fillRect(x,y,a,b)},g=c.createLinearGradient(0,0,0,120);g.addColorStop(0,'#679dd7');g.addColorStop(1,'#ffdea2');r(0,0,w,180,g);r(w-42,46,16,16,'#fffada');for(let x=0;x<w;x+=62){r(x,28+x%17,39,4,'#fffde997');r(x+8,25+x%17,17,3,'#fffde997')}
+for(let x=0;x<w;x+=4){let y=84+4*Math.floor(4*Math.sin(x/17)+2*Math.cos(x/9));r(x,y,4,100,'#8596ad');if(y<75)r(x,y,4,5,'#eddcca');r(x,104+4*Math.floor(2*Math.cos(x/15)),4,80,'#537983')}
+r(0,119,w,61,'#679cae');for(let i=0;i<100;i++)r(i*71%w,121+i*7%40,3+i%11,1,'#ffefbf52');for(let x=0;x<w;x+=5){let y=154+5*Math.floor(2*Math.sin(x/20));r(x,y,5,50,'#455c47');r(x,y,5,4,'#849b56')}
+for(let x=w-5;x>w-80;x-=13){let h=26+x%32,y=155+5*Math.floor(2*Math.sin(x/20));r(x,y-h,4,h,'#503933');for(let j=0;j<4;j++){let a=13-j*3;r(x-a,y-h+16-j*9,a*2,10,'#234941');r(x-a,y-h+16-j*9,a,8,'#376451')}}}onresize=scene;scene();
+const people=['扭曲','鸢云','清风不才','小麦','阿栎'],names=['公共聊天','鸢云','清风不才','建筑小队','小麦'],lines=[[[1,'山顶的灯塔修好了，来看看？'],[2,'从北门走还是坐矿车？'],[0,'坐矿车吧，我在车站等你们。'],[3,'我带了烟花！'],[1,'记得带上鞘翅，日落的时候飞过去。','小麦：我带了烟花！'],[0,'好，马上到。']],[[1,'车站见！']],[[2,'我去拿点木头。']],[[4,'屋顶用云杉木吧。']],[[3,'烟花够用吗？']]],drafts=[];let active=0;
+function face(i){let hue=['#836348','#374a68','#a76952','#c79448','#5c7964'][i];return '<svg viewBox="0 0 8 8" shape-rendering="crispEdges"><path fill="'+hue+'" d="M0 0H8V8H0Z"/><path fill="#edba8d" d="M1 3H3V'+(i%2+3)+'H5V2H7V8H1Z"/><path fill="#322f37" d="M2 5h1v1H2zM5 5h1v1H5z"/><path fill="#fff" d="M1 5h1v1H1zM6 5h1v1H6z"/></svg>'}
+rail.innerHTML=face(0)+'<button title="公共聊天" data-i=public_icon onclick="pick(0)"></button><button title="私聊" data-i=whisper onclick="pick(1)"></button><div class=grow></div><i data-i=settings></i>';
+function icons(){document.querySelectorAll('[data-i]').forEach(e=>e.innerHTML='<img alt="" src="../platforms/1.20.1-forge/src/main/resources/assets/e33chat/textures/gui/'+(document.body.className||'dark')+'/'+e.dataset.i+'.png">')}
+const filterBox=document.querySelector('#find');function pick(n){drafts[active]=draft.value;active=n;draft.value=drafts[n]||'';document.querySelector('#title').textContent=names[n];meta.textContent=n===0?'12 人在线':n===3?'群聊':'私聊';list.innerHTML='';names.forEach((s,i)=>{if(!s.includes(filterBox.value))return;let b=document.createElement('button');b.style.width='100%';b.className='entry '+(i===n?'on':'');b.innerHTML=(i===0?'<i data-i=public_icon style="width:4.7vh;text-align:center"></i>':face(i))+'<span>'+s+'<small></small></span><time>18:2'+(7-i)+'</time>';b.querySelector('small').textContent=lines[i].at(-1)[1].slice(0,8);b.onclick=()=>pick(i);list.append(b)});icons();log.innerHTML='<time>今天　18:24</time>';for(let [i,s,q] of lines[n]){let row=document.createElement('div');row.className='row '+(!i?'me':'');row.innerHTML=face(i)+'<div><small>'+people[i]+'</small><p></p></div>';let p=row.querySelector('p');if(q){let quote=document.createElement('blockquote');quote.textContent=q;p.append(quote)}p.append(s);const index=log.querySelectorAll('.row').length;
+ const action=document.createElement('button');action.className='reply';action.title='引用';action.dataset.i='quote';action.setAttribute('aria-label','引用 '+people[i]);
+ action.onclick=p.onclick=()=>{if(!getSelection().toString())reply(index)};row.append(action);log.append(row)}
+ picker.hidden=true;icons();showReply();log.scrollTop=log.scrollHeight}
+const replies=[], composer=document.querySelector('footer');
+function pad(){log.style.setProperty('--pad',composer.offsetHeight+picker.offsetHeight+innerHeight*.04+'px')}
+const resizeComposer=new ResizeObserver(()=>{
+ const pinned=log.scrollHeight-log.scrollTop-log.clientHeight<3;
+ pad();if(pinned)log.scrollTop=log.scrollHeight;
+});
+resizeComposer.observe(composer);resizeComposer.observe(picker);
+function showReply(){
+ const index=replies[active],msg=lines[active][index];chip.hidden=!msg;
+ if(msg){author.textContent=people[msg[0]];excerpt.textContent=msg[1]}
+ log.querySelectorAll('.row').forEach((el,i)=>el.classList.toggle('selected',i===index));pad()
+}
+function reply(i){let bottom=log.scrollHeight-log.scrollTop-log.clientHeight<3;replies[active]=i;picker.hidden=true;showReply();if(bottom)log.scrollTop=log.scrollHeight;draft.focus()}
+cancel.onclick=()=>reply(null);
+const choices={emoji:['( •̀ ω •́ )✧','(￣▽￣)','(╥﹏╥)','(≧▽≦)','(・ω・)ノ'],profile:people.slice(1).map(s=>'@'+s+' '),quick_chat:['我马上到。','发一下坐标吧','谢谢！','稍等一下']};
+for(const btn of document.querySelectorAll('.tools button'))btn.onclick=()=>{
+ const key=btn.dataset.i;if(!picker.hidden&&picker.dataset.key===key){picker.hidden=true;return}
+ picker.dataset.key=key;picker.replaceChildren();picker.hidden=false;
+ const items=choices[key]||lines[active].map(([i,s])=>people[i]+'：'+s.slice(0,12)).slice(-4);
+ items.forEach((s,i)=>{const a=document.createElement('button');a.textContent=s;a.onclick=()=>{
+ if(key==='quote')return reply(lines[active].length-items.length+i);
+ draft.setRangeText(s,draft.selectionStart,draft.selectionEnd,'end');picker.hidden=true;draft.focus()};picker.append(a)})
+};
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.tools,#picker'))picker.hidden=true});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.isComposing){if(!picker.hidden)picker.hidden=true;else reply(null)}});
+filterBox.oninput=()=>pick(active);
+mode.onclick=()=>{const closed=panel.classList.toggle('compact');side.inert=closed;mode.textContent=closed?'展开':'紧凑';mode.setAttribute('aria-expanded',!closed)};
+theme.onclick=()=>{document.body.classList.toggle('light');icons()};
+send.onclick=()=>{if(!draft.value.trim())return;
+ const target=lines[active][replies[active]];
+ lines[active].push([0,draft.value,target?people[target[0]]+'：'+target[1]:null]);
+ replies[active]=null;draft.value='';pick(active);draft.focus()};
+draft.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)send.click()};pick(0)
+</script>

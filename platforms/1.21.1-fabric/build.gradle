@@ -11,7 +11,11 @@ apply from: '../../gradle/e33chat-layers.gradle'
 
 version = project.mod_version
 group = project.maven_group
-archivesBaseName = project.archives_base_name
+// Loom's remapped outputs are archive tasks, not standard Jar tasks.
+['remapJar', 'remapSourcesJar'].each { name ->
+    tasks.named(name) { archiveVersion.set('v' + project.mod_version) }
+}
+
 
 repositories {
     mavenCentral()

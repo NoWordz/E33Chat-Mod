@@ -44,6 +44,4 @@ done
 
 echo
 echo "全部目标构建通过。jar 位置："
-for t in $TARGETS; do
-  ls -1 "platforms/$t/build/libs/"*.jar 2>/dev/null | grep -v sources || true
-done
+bash tools/collect_jars.sh

@@ -12,7 +12,7 @@
   <img alt="Side" src="https://img.shields.io/badge/Side-Client%20required,%20server%20optional-blue">
   <img alt="Java" src="https://img.shields.io/badge/Java-17%2B%20%7C%2021%2B-yellow">
   <img alt="Version" src="https://img.shields.io/badge/Version-2.3.16-informational">
-  <img alt="Downloads" src="https://img.shields.io/github/downloads/E33EPUS/E33Chat/total">
+  <img alt="Downloads" src="https://img.shields.io/github/downloads/NoWordz/E33Chat-Mod/total">
   <img alt="License" src="https://img.shields.io/badge/License-MIT-brightgreen">
 </p>
 
@@ -51,7 +51,7 @@ E33Chat 是一款聊天增强模组，把原版聊天 HUD 重做成聊天 APP �
 | Fabric API | 按平台 | 任意兼容版本 (1.21.1) |
 | CustomSkinLoader | 可选 | 显示离线玩家头像 |
 
-1. 从 [Releases](https://github.com/E33EPUS/E33Chat/releases) 下载对应平台的 JAR
+1. 从 [Releases](https://github.com/NoWordz/E33Chat-Mod/releases) 下载对应平台的 JAR
 2. 放入 `.minecraft/mods/`（与你的加载器匹配，勿混装多平台 JAR）
 3. 启动游戏
 
@@ -228,24 +228,17 @@ E33Chat 是一款聊天增强模组，把原版聊天 HUD 重做成聊天 APP �
 ## 开发与构建
 
 ```bash
-git clone https://github.com/E33EPUS/E33Chat.git
-cd E33Chat
-
-# Forge 1.20.1（默认分支）
-./gradlew build
-
-# NeoForge 1.21.1
-git checkout Neoforge-1.21.1
-./gradlew build
-
-# Fabric 1.21.1
-git checkout Fabric-1.21.1
-./gradlew build
+git clone https://github.com/NoWordz/E33Chat-Mod.git
+cd E33Chat-Mod
+python tools/verify_targets.py
+(cd platforms/1.20.1-forge && bash gradlew build)
+(cd platforms/1.21.1-neoforge && bash gradlew build)
+(cd platforms/1.21.1-fabric && bash gradlew build)
 ```
 
 - Forge 1.20.1：Java 17+，支持 `--offline`；NeoForge / Fabric：Java 21+
 - 运行测试：`./gradlew cleanTest test --offline -PrunTests`（Forge / NeoForge 需 `-PrunTests`，Fabric 不需要）
-- 三端同构，改动请同步三个分支（README 亦三端同文）
+- 三个平台共用一个分支，测试命令在对应平台目录执行。
 
 ---
 
@@ -257,7 +250,7 @@ git checkout Fabric-1.21.1
 
 ## 问题反馈
 
-到 [Issues](https://github.com/E33EPUS/E33Chat/issues) 提交，附上版本号、加载器、模组列表、`latest.log`、截图或视频与复现步骤。
+到 [Issues](https://github.com/NoWordz/E33Chat-Mod/issues) 提交，附上版本号、加载器、模组列表、`latest.log`、截图或视频与复现步骤。
 
 ---
 

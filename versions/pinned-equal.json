@@ -25,46 +25,46 @@
   ],
 
   "pinned": [
-    "src/main/java/com/niuqu/chatbubble/render/ChatBars.java",
-    "src/main/java/com/niuqu/chatbubble/render/ChatContextMenus.java",
-    "src/main/java/com/niuqu/chatbubble/render/ChatLayout.java",
-    "src/main/java/com/niuqu/chatbubble/render/AnimationStyle.java",
-    "src/main/java/com/niuqu/chatbubble/chat/GroupChannelState.java",
+    "src/main/java/com/niuqu/e33chat/render/ChatBars.java",
+    "src/main/java/com/niuqu/e33chat/render/ChatContextMenus.java",
+    "src/main/java/com/niuqu/e33chat/render/ChatLayout.java",
+    "src/main/java/com/niuqu/e33chat/render/AnimationStyle.java",
+    "src/main/java/com/niuqu/e33chat/chat/GroupChannelState.java",
     {
-      "path": "src/main/java/com/niuqu/chatbubble/chat/capture/EasyBotParser.java",
+      "path": "src/main/java/com/niuqu/e33chat/chat/capture/EasyBotParser.java",
       "platforms": ["1.20.1-forge", "1.21.1-neoforge"]
     },
     {
-      "path": "src/main/java/com/niuqu/chatbubble/image/AnimatedImageLoader.java",
+      "path": "src/main/java/com/niuqu/e33chat/image/AnimatedImageLoader.java",
       "platforms": ["1.20.1-forge", "1.21.1-neoforge"]
     },
     {
-      "path": "src/main/java/com/niuqu/chatbubble/image/UploadQueue.java",
+      "path": "src/main/java/com/niuqu/e33chat/image/UploadQueue.java",
       "platforms": ["1.20.1-forge", "1.21.1-neoforge"]
     },
     {
-      "path": "src/main/java/com/niuqu/chatbubble/ui/GroupBrowserPanel.java",
+      "path": "src/main/java/com/niuqu/e33chat/ui/GroupBrowserPanel.java",
       "platforms": ["1.20.1-forge", "1.21.1-neoforge"]
     },
-    "src/test/java/com/niuqu/chatbubble/render/ChatBubbleScreenLayoutTest.java",
-    "src/test/java/com/niuqu/chatbubble/render/ChatContextMenusTest.java",
-    "src/test/java/com/niuqu/chatbubble/render/ChatMessageRendererTest.java",
-    "src/test/java/com/niuqu/chatbubble/render/ChatScrollbarTest.java",
-    "src/test/java/com/niuqu/chatbubble/render/ChatSidebarTest.java",
+    "src/test/java/com/niuqu/e33chat/render/ChatBubbleScreenLayoutTest.java",
+    "src/test/java/com/niuqu/e33chat/render/ChatContextMenusTest.java",
+    "src/test/java/com/niuqu/e33chat/render/ChatMessageRendererTest.java",
+    "src/test/java/com/niuqu/e33chat/render/ChatScrollbarTest.java",
+    "src/test/java/com/niuqu/e33chat/render/ChatSidebarTest.java",
     {
-      "path": "src/test/java/com/niuqu/chatbubble/BracketCodecTest.java",
-      "platforms": ["1.20.1-forge", "1.21.1-neoforge"]
-    },
-    {
-      "path": "src/test/java/com/niuqu/chatbubble/chat/EasyBotParserTest.java",
+      "path": "src/test/java/com/niuqu/e33chat/BracketCodecTest.java",
       "platforms": ["1.20.1-forge", "1.21.1-neoforge"]
     },
     {
-      "path": "src/test/java/com/niuqu/chatbubble/image/ImageUploaderTest.java",
+      "path": "src/test/java/com/niuqu/e33chat/chat/EasyBotParserTest.java",
       "platforms": ["1.20.1-forge", "1.21.1-neoforge"]
     },
     {
-      "path": "src/test/java/com/niuqu/chatbubble/store/ChatMessageGroupPersistenceTest.java",
+      "path": "src/test/java/com/niuqu/e33chat/image/ImageUploaderTest.java",
+      "platforms": ["1.20.1-forge", "1.21.1-neoforge"]
+    },
+    {
+      "path": "src/test/java/com/niuqu/e33chat/store/ChatMessageGroupPersistenceTest.java",
       "platforms": ["1.20.1-forge", "1.21.1-neoforge"]
     }
   ]

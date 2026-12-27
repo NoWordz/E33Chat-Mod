@@ -79,8 +79,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          find build/libs -name "*.jar" ! -name "*sources*" \
-            -exec cp {} "$GITHUB_WORKSPACE/dist/" \;
+          cp "build/libs/${{ matrix.jar }}" "$GITHUB_WORKSPACE/dist/"
           ls -la "$GITHUB_WORKSPACE/dist"
           count=$(find "$GITHUB_WORKSPACE/dist" -name "*.jar" | wc -l)
           if [ "$count" -ne 1 ]; then

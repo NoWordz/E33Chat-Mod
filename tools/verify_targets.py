@@ -34,7 +34,7 @@ IDENTITY_KEYS = [
     "mod_id", "mod_name", "mod_license", "mod_group_id",
     "mod_authors", "mod_description", "mod_version",
 ]
-OWN_PREFIX = "com.niuqu.chatbubble."
+OWN_PREFIX = "com.niuqu.e33chat."
 
 errors: list[str] = []
 notes: list[str] = []
@@ -567,7 +567,7 @@ def check_shared_dependencies(apis: dict) -> None:
 
     这不是白名单制度，而是一张「我确实依赖了这个」的声明表：漏声明的表现是某个目标没带上
     那个库 —— 编得过、跑起来 NoClassDefFoundError。原版与加载器提供的包单列一档（不必声明），
-    测试框架也单列（不进产物）。自有包（com.niuqu.chatbubble.*）由依赖方向检查管，不归这里。
+    测试框架也单列（不进产物）。自有包（com.niuqu.e33chat.*）由依赖方向检查管，不归这里。
     """
     declared = [k for k in apis if not k.startswith("_")]
     provided = [_root_of(line) for line in apis.get("_provided", []) if " — " in line]
@@ -653,9 +653,11 @@ def main() -> int:
         # 产物名后缀在这里算好，不交给工作流里的表达式：
         # GitHub 表达式的 `a && '' || b` 因为空串是 falsy 会静默取到 b，
         # 于是"没验证"的标记会贴到正式产物上（AtomChat 踩过一次）。
+        identity = read_props(ROOT / "gradle.properties")
         matrix = [
             {
                 "target": name,
+                "jar": f"{identity['mod_name']}-{t['loader']}-{t['minecraft']}-v{identity['mod_version']}.jar",
                 "project": t["project"],
                 "java": t["java"],
                 "buildable": bool(t["buildable"]),

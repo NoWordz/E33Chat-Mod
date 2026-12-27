@@ -5,12 +5,14 @@
 **修复**
 
 - 第三方图床上传成功后会在本地保留有上限的原始媒体缓存，发送者无需重新下载自己刚发出的静图或动图（三端）。
+- **长聊天记录下打开聊天框卡顿（三端）**：消息高度缓存原本每帧清空，导致每条消息每帧都被重新做一次文本换行测量，历史越长越卡。现在高度缓存跨帧、跨开合保留，只有在影响高度的布局输入（面板宽度、字体、头像/气泡尺寸、接收图片开关、图片状态、资源重载）变化时才失效；图片与动画的状态变化（加载/失败/超预算释放）也纳入图片状态版本，避免缓存留下过期高度。
 
 ----
 
 **Fixed**
 
 - Successful third-party uploads now retain a bounded local copy, so senders can display their own still and animated images without re-downloading them (all platforms).
+- **Chat open no longer stutters with long history (all platforms)**: the message-height cache was cleared every frame, so every message was re-measured (text re-wrapped) on every frame — worse the longer the history. Heights are now cached across frames and across chat opens, and are dropped only when a height-affecting layout input changes (panel width, font, avatar/bubble size, receive-images toggle, image state, resource reload). Image and animation state transitions (load / fail / over-budget release) now feed the image-state version too, so the cache cannot keep a stale height.
 
 ## v2.4.17
 

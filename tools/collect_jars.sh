@@ -15,21 +15,13 @@ DEST="$ROOT/dist/$VERSION"
 mkdir -p "$DEST"
 
 MATRIX="$(mktemp)"
+trap 'rm -f "$MATRIX"' EXIT
 python tools/verify_targets.py --matrix-out "$MATRIX" > /dev/null
-# 不走 python print：Windows 的 stdout 会把 \n 翻译成 \r\n，bash 变量里就带上了 \r
-TARGETS="$(grep -o '"target": "[^"]*"' "$MATRIX" | cut -d'"' -f4)"
-rm -f "$MATRIX"
-
-for t in $TARGETS; do
-  found=0
-  for jar in "platforms/$t/build/libs/"*.jar; do
-    [ -e "$jar" ] || continue
-    case "$jar" in *sources*) continue ;; esac
-    cp "$jar" "$DEST/"
-    found=1
-  done
-  [ "$found" = 1 ] || { echo "目标 $t 的 build/libs 里没有发布 jar —— 先跑 tools/build_all.sh"; exit 1; }
-done
-
-echo "已收集到 $DEST ："
-ls -la "$DEST"
+python - "$MATRIX" "$DEST" <<'PY'
+import json, pathlib, shutil, sys
+matrix = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf8'))
+for target in matrix:
+    jar = pathlib.Path(target['project']) / 'build/libs' / target['jar']
+    shutil.copy2(jar, sys.argv[2])
+    print(jar.name)
+PY

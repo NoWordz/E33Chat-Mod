@@ -26,7 +26,7 @@ if (!propsFile.isFile()) {
         "那样出来的 jar 版本号没有来源。")
 }
 def repoProps = new Properties()
-propsFile.withInputStream { repoProps.load(it) }
+propsFile.withReader('UTF-8') { repoProps.load(it) }
 
 ['mod_id', 'mod_name', 'mod_license', 'mod_group_id', 'mod_authors', 'mod_description', 'mod_version'].each { k ->
     if (!repoProps.containsKey(k)) {
@@ -63,6 +63,11 @@ if (targetEntry == null) {
 }
 def targetName = targetEntry.key.toString()
 def targetDef = targetEntry.value as Map
+// Only distribution names carry the v prefix.
+base.archivesName.set(mod_name + '-' + targetDef.loader + '-' + targetDef.minecraft)
+tasks.withType(org.gradle.api.tasks.bundling.Jar).configureEach {
+    archiveVersion.set('v' + project.mod_version)
+}
 
 def layers = new JsonSlurper().parse(layersFile)
 def mounted = (targetDef.layers ?: []) as List

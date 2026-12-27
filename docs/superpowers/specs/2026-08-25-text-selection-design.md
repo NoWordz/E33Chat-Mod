@@ -30,7 +30,7 @@ with Ctrl+C.
 
 ### Data model (platform-independent)
 
-Add two small classes in `com.niuqu.chatbubble.render` on every loader:
+Add two small classes in `com.niuqu.e33chat.render` on every loader:
 
 - `TextSpan`
   - `int messageIndex` — index into `ChatMessageStore.getMessages()`

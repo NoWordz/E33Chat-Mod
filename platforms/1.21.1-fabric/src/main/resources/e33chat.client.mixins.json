@@ -1,14 +1,17 @@
 {
   "required": true,
   "minVersion": "0.8",
-  "package": "com.niuqu.chatbubble.mixin",
+  "package": "com.niuqu.e33chat.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
     "ChatComponentMixin",
     "ChatInputSuggestorAccessor",
     "ChatInputSuggestorMixin",
+    "CommandUsageAccessor",
+    "CommandPanelMixin",
     "ChatListenerMixin",
     "MinecraftClientMixin",
+    "EditorAccessor",
     "MouseHandlerAccessor",
     "SuggestionWindowAccessor",
     "AwtHeadlessHackMixin",

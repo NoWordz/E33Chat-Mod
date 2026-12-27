@@ -1,0 +1,47 @@
+package com.niuqu.e33chat;
+import com.niuqu.e33chat.config.ChatBubbleConfigScreen;
+import com.niuqu.e33chat.render.RoundRectRenderer;
+
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import net.minecraft.client.Minecraft;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.PreparableReloadListener;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.util.profiling.ProfilerFiller;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.api.distmarker.OnlyIn;
+import net.minecraftforge.client.ConfigScreenHandler;
+import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.fml.ModLoadingContext;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+
+@OnlyIn(Dist.CLIENT)
+public class ChatBubbleClientSetup {
+    public static void init() {
+        ModLoadingContext.get().registerExtensionPoint(
+            ConfigScreenHandler.ConfigScreenFactory.class,
+            () -> new ConfigScreenHandler.ConfigScreenFactory(
+                (mc, screen) -> new ChatBubbleConfigScreen(screen)));
+        FMLJavaModLoadingContext.get().getModEventBus().addListener(RoundRectRenderer::registerShaders);
+        FMLJavaModLoadingContext.get().getModEventBus().addListener(ChatBubbleClientSetup::registerReloadListener);
+        MinecraftForge.EVENT_BUS.register(new ChatBubbleClientListener());
+        com.niuqu.e33chat.store.ChatMessageStore.setMessageEffectObserver(
+            new com.niuqu.e33chat.chat.notification.ChatMessageEffects());
+    }
+
+    private static void registerReloadListener(RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener(new PreparableReloadListener() {
+            @Override
+            public CompletableFuture<Void> reload(PreparableReloadListener.PreparationBarrier barrier, ResourceManager resourceManager,
+                                                  ProfilerFiller prepProfiler, ProfilerFiller reloadProfiler,
+                                                  Executor backgroundExecutor, Executor gameExecutor) {
+                // 纹理全部走 blit(RL) 懒加载（getTexture 自动 new SimpleTexture），F3+T 重载后自动重读资源包新 PNG
+                // 字体笔画宽度也可能随资源包变化，通知高度缓存失效
+                com.niuqu.e33chat.render.ChatBubbleScreen.onClientResourceReload();
+                return barrier.wait(null);
+            }
+        });
+    }
+}
