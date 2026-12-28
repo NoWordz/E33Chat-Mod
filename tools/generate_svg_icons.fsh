@@ -2,6 +2,7 @@
 uniform vec4 u_Rect;
 uniform float u_Radius;
 uniform float u_Edge;
+uniform float u_Circular;
 uniform vec4 ColorModulator;
 in vec2 guiPos;
 in vec4 vertexColor;
@@ -14,7 +15,7 @@ float box(vec2 p) {
     float halfSide = min(u_Rect.z, u_Rect.w);
     float reach = min(1.25*u_Radius, halfSide);
     if (max(inset.x,inset.y) >= reach || u_Radius <= 0.0) return -min(inset.x,inset.y);
-    if (u_Radius >= halfSide-0.001 && abs(u_Rect.z-u_Rect.w)<0.001) {
+    if (u_Circular > 0.5) {
         vec2 q = u_Radius-inset;
         return length(max(q,0.0)) + min(max(q.x,q.y),0.0) - u_Radius;
     }

@@ -35,9 +35,11 @@ public final class ColoredTextureRenderer {
         if (!tex.getNamespace().equals("e33chat")) return false;
         var m = GlassMaterial.resolve(tex.getPath(), UiTextureManager.currentTheme());
         if (m == null || overridden(tex)) return false;
+        // Stock title is already part of the dock. Only resource packs add an overlay.
+        if (tex.getPath().endsWith("/title_bar.png")) return true;
         int color = ChatBubbleTheme.alphaBlend(m.color(), Math.round((m.color() >>> 24) * alpha));
         if (!RoundRectRenderer.available()) return false;
-        if (tex.getPath().endsWith("/title_bar.png") || tex.getPath().endsWith("/input_bg.png"))
+        if (tex.getPath().endsWith("/input_bg.png"))
             RoundRectRenderer.control(g, x, y, x+w, y+h, m.radius(), color);
         else RoundRectRenderer.fill(g, x, y, x+w, y+h, m.radius(), color);
         return true;
@@ -138,6 +140,20 @@ public final class ColoredTextureRenderer {
                                      int x, int y, int w, int h,
                                      float u, float v, int regionW, int regionH,
                                      int texW, int texH, float alpha) {
+        drawRoundedRegion(g, tex, x, y, w, h, u, v, regionW, regionH, texW, texH, alpha, 0);
+    }
+
+    public static void drawRoundedRegion(DrawContext g, Identifier tex,
+                                     int x, int y, int w, int h,
+                                     float u, float v, int regionW, int regionH,
+                                     int texW, int texH, float alpha, int radius) {
+        drawRegion(g, tex, x, y, w, h, u, v, regionW, regionH, texW, texH, alpha, radius, 1f);
+    }
+
+    public static void drawRegion(DrawContext g, Identifier tex,
+                                     int x, int y, int w, int h,
+                                     float u, float v, int regionW, int regionH,
+                                     int texW, int texH, float alpha, int radius, float gain) {
         if (w <= 0 || h <= 0 || alpha <= 0.003f) return;
         if (glass(g, tex, x, y, w, h, alpha)) return;
         g.draw();
@@ -151,10 +167,20 @@ public final class ColoredTextureRenderer {
         float v1 = v / texH, v2 = (v + regionH) / texH;
         Matrix4f pose = g.getMatrices().peek().getPositionMatrix();
         BufferBuilder bb = Tessellator.getInstance().begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
-        bb.vertex(pose, x, y, 0).texture(u1, v1).color(1f, 1f, 1f, alpha);
-        bb.vertex(pose, x, y + h, 0).texture(u1, v2).color(1f, 1f, 1f, alpha);
-        bb.vertex(pose, x + w, y + h, 0).texture(u2, v2).color(1f, 1f, 1f, alpha);
-        bb.vertex(pose, x + w, y, 0).texture(u2, v1).color(1f, 1f, 1f, alpha);
+        // Trapezoids in a single batch; UVs follow the same arc as the silhouette.
+        int r = Math.min(radius, Math.min(w, h) / 2);
+        for (int i = 0; i <= 2 * r; i++) {
+            int top = i <= r ? i : h - 2*r + i - 1;
+            int bottom = i == r ? h - r : top + 1;
+            if (bottom <= top) continue;
+            float a = com.niuqu.e33chat.render.UiTokens.cornerInset(r, Math.min(top, h-top));
+            float b = com.niuqu.e33chat.render.UiTokens.cornerInset(r, Math.min(bottom, h-bottom));
+            float du = (u2-u1)/w, dv = (v2-v1)/h;
+            bb.vertex(pose, x+a, y+top, 0).texture(u1+a*du, v1+top*dv).color(gain, gain, gain, alpha);
+            bb.vertex(pose, x+b, y+bottom, 0).texture(u1+b*du, v1+bottom*dv).color(gain, gain, gain, alpha);
+            bb.vertex(pose, x+w-b, y+bottom, 0).texture(u2-b*du, v1+bottom*dv).color(gain, gain, gain, alpha);
+            bb.vertex(pose, x+w-a, y+top, 0).texture(u2-a*du, v1+top*dv).color(gain, gain, gain, alpha);
+        }
         BufferRenderer.drawWithGlobalProgram(bb.end());
         if (!blendEnabled) RenderSystem.disableBlend();
     }

@@ -31,7 +31,7 @@ public final class EmoteStore {
     private EmoteStore() {}
 
     public static File dir() {
-        return FabricLoader.getInstance().getConfigDir().resolve("e33chat/emotes").toFile();
+        return new com.niuqu.e33chat.config.ClientAssets(FabricLoader.getInstance().getGameDir()).emotes().toFile();
     }
 
     public static boolean isImageFile(File f) {

@@ -62,17 +62,50 @@ public class RoundRectRenderer {
     }
 
     public static void floatingPanel(GuiGraphics g, int x, int y, int w, int h, int color, float alpha) {
+        floatingPanel(g, x, y, w, h, color, alpha, UiFeedback.Family.SURFACE.radius);
+    }
+
+    public static void floatingPanel(GuiGraphics g, int x, int y, int w, int h, int color, float alpha, int radius) {
+        surface(g, x, y, x+w, y+h, radius, ChatBubbleTheme.fade(color, alpha * GlassMode.current().popup), alpha);
+    }
+
+    private static void surface(GuiGraphics g, int x, int y, int right, int bottom, float radius, int face, float alpha) {
         int lift = UiTokens.SHADOW_OFFSET_PANEL;
         int shadow = (int)(UiTokens.SHADOW_ALPHA_PANEL * alpha) << 24;
-        fill(g, x, y + lift, x + w, y + h + lift, UiFeedback.Family.SURFACE.radius, shadow);
-        control(g, x, y, x + w, y + h, UiFeedback.Family.SURFACE.radius, ChatBubbleTheme.alphaBlend(color, (int)(UiTokens.POPUP_ALPHA * alpha)));
+        fill(g, x, y + lift, right, bottom + lift, radius, shadow);
+        draw(g, x, y, right, bottom, radius, face, true);
+    }
+
+    public static void currentRow(GuiGraphics g, int x, int y, int height, int color) {
+        int cy = y + height / 2;
+        fill(g, x+2, cy-5, x+4, cy+5, 1, color);
+    }
+
+    /** Chat cards have their own opacity, independent of the shell and action controls. */
+    public static void card(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int argb) {
+        float opacity = com.niuqu.e33chat.config.ChatBubbleConfig.CARD_OPACITY.get() / 100f;
+        int face = ChatBubbleTheme.fade(argb, opacity);
+        surface(g, x1, y1, x2, y2, radius, face, (face >>> 24) / 255f);
     }
 
     public static void control(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int argb) {
-        draw(g, x1, y1, x2, y2, radius, argb, true);
+        draw(g, x1, y1, x2, y2, radius, ChatBubbleTheme.fade(argb, GlassMode.current().control), true);
+    }
+
+    /** Inset items share the edge lighting but do not cast a second shadow. */
+    public static void inset(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int color) {
+        draw(g, x1, y1, x2, y2, radius, color, true);
+    }
+
+    public static void circular(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int argb) {
+        draw(g, x1, y1, x2, y2, radius, argb, false, true);
     }
 
     private static void draw(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int argb, boolean edge) {
+        draw(g, x1, y1, x2, y2, radius, argb, edge, false);
+    }
+
+    private static void draw(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int argb, boolean edge, boolean circular) {
         ShaderInstance sh = shader;
         if (x2 <= x1 || y2 <= y1 || (argb >>> 24) == 0) return;
         radius = Math.min(radius, Math.min(x2 - x1, y2 - y1) / 2f);
@@ -94,6 +127,7 @@ public class RoundRectRenderer {
             (x2 - x1) / 2f * poseScale, (y2 - y1) / 2f * poseScale);
         sh.safeGetUniform("u_Radius").set(radius < 0 ? radius : radius * poseScale);
 
+        sh.safeGetUniform("u_Circular").set(circular ? 1f : 0f);
         sh.safeGetUniform("u_Edge").set(edge ? 1f : 0f);
         float a = (argb >>> 24) / 255f;
         float r = (argb >> 16 & 0xFF) / 255f;

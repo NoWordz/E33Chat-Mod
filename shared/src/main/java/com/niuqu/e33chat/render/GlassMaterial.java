@@ -19,26 +19,26 @@ public record GlassMaterial(int color, float radius) {
             return new GlassMaterial(ink, -icon);
         }
         return switch (name) {
-            case "panel_bg" -> new GlassMaterial(c.panelBg(), 0);
-            case "title_bar" -> new GlassMaterial(c.titleBg(), 0);
+            case "panel_bg" -> new GlassMaterial(c.panelBg(), UiTokens.SECTION);
+            case "title_bar" -> new GlassMaterial(c.sidebarBg(), 0);
             case "bottom_bar" -> new GlassMaterial(c.barBg(), 0);
             case "sidebar_bg" -> new GlassMaterial(c.sidebarBg(), 0);
             case "divider" -> new GlassMaterial(c.divider(), 0);
-            case "input_bg" -> new GlassMaterial(c.inputBg(), 4);
-            case "sidebar_selected" -> new GlassMaterial(c.sidebarItemSelected(), 4);
-            case "sidebar_hover" -> new GlassMaterial(c.sidebarItemHover(), 4);
-            case "hover_bg" -> new GlassMaterial(c.iconHover(), 3);
+            case "input_bg" -> new GlassMaterial(c.inputBg(), UiFeedback.Family.FIELD.radius);
+            case "sidebar_selected" -> new GlassMaterial(c.sidebarItemSelected(), UiFeedback.Family.ROW.radius);
+            case "sidebar_hover" -> new GlassMaterial(c.sidebarItemHover(), UiFeedback.Family.ROW.radius);
+            case "hover_bg" -> new GlassMaterial(c.iconHover(), UiFeedback.Family.TOOL.radius);
             case "config_bg" -> new GlassMaterial(c.configBg(), 0);
-            case "content_bg" -> new GlassMaterial(c.panelBg(), 4);
-            case "popup_bg" -> new GlassMaterial(c.popupBg(), 5);
-            case "context_menu_bg" -> new GlassMaterial(c.contextBg(), 5);
-            case "context_hover" -> new GlassMaterial(c.contextHover(), 3);
-            case "whisper_bar" -> new GlassMaterial(c.whisperBar(), 4);
-            case "toast_bg" -> new GlassMaterial(c.toastBg(), 4);
-            case "scrollbar_thumb", "quick_scrollbar_thumb" -> new GlassMaterial(c.textMuted(), 1);
-            case "scrollbar_track", "quick_scrollbar_track" -> new GlassMaterial(c.divider(), 1);
+            case "content_bg" -> new GlassMaterial(c.panelBg(), UiFeedback.Family.SURFACE.radius);
+            case "popup_bg" -> new GlassMaterial(c.popupBg(), UiFeedback.Family.SURFACE.radius);
+            case "context_menu_bg" -> new GlassMaterial(c.contextBg(), UiFeedback.Family.SURFACE.radius);
+            case "context_hover" -> new GlassMaterial(c.contextHover(), UiFeedback.Family.ROW.radius);
+            case "whisper_bar" -> new GlassMaterial(c.whisperBar(), UiFeedback.Family.ROW.radius);
+            case "toast_bg" -> new GlassMaterial(c.toastBg(), UiFeedback.Family.SURFACE.radius);
+            case "scrollbar_thumb", "quick_scrollbar_thumb" -> new GlassMaterial(c.scrollbar(), UiTokens.SCROLL_RADIUS);
+            case "scrollbar_track", "quick_scrollbar_track" -> new GlassMaterial(c.divider(), UiTokens.SCROLL_RADIUS);
             case "close_bg" -> new GlassMaterial(0, 0);
-            case "close_hover" -> new GlassMaterial(c.closeHoverBg(), 3);
+            case "close_hover" -> new GlassMaterial(c.closeHoverBg(), UiFeedback.Family.TOOL.radius);
             default -> null;
         };
     }

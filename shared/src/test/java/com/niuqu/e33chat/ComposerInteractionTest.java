@@ -2,10 +2,135 @@ package com.niuqu.e33chat;
 
 import com.niuqu.e33chat.render.ComposerLayout;
 import com.niuqu.e33chat.render.UiFeedback;
+import com.niuqu.e33chat.render.AnimationStyle;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ComposerInteractionTest {
+    @Test void movingPopupUsesRenderedRowRatherThanFinalRow() {
+        var feedback = new UiFeedback();
+        feedback.frame(120, true);
+        var slide = feedback.popup(AnimationStyle.SLIDE, 100, 0, 960, 540);
+        assertTrue(slide.visible());
+        assertTrue(slide.y(103) < 100); // Still on the row above the final boundary.
+        var zoom = feedback.popup(AnimationStyle.ZOOM, 100, 0, 960, 540);
+        assertEquals(480, zoom.x(480), .001);
+        assertEquals(270, zoom.y(270), .001);
+        assertEquals(140, zoom.x(480 + (140 - 480) * zoom.scale()), .001);
+        assertEquals(420, zoom.y(270 + (420 - 270) * zoom.scale()), .001);
+        feedback.frame(120, false);
+        assertEquals(103, feedback.popup(AnimationStyle.SLIDE, 100, 0, 960, 540).y(103));
+    }
+
+    @Test void onlyYieldClockWhenThatMakesTheAlertFit() {
+        var compact = ComposerLayout.header(0, 240, 40, 24, 109, 19, 0);
+        assertNotNull(compact.banner());
+        assertEquals(0, compact.clockSpace());
+        var wide = ComposerLayout.header(0, 500, 40, 24, 109, 19, 0);
+        assertNotNull(wide.banner());
+        assertTrue(wide.clockSpace() > 24);
+        var stack = ComposerLayout.header(0, 240, 40, 24, 109, 38, 0);
+        assertNull(stack.banner());
+        assertEquals(wide.clockSpace(), stack.clockSpace());
+    }
+
+    @Test void zoomHitsUseThePaintedButtonEvenDuringOvershoot() {
+        var close = ComposerLayout.close(140, 240);
+        for (float scale : new float[]{.8f, 1f, 1.02f}) {
+            var pose = new ComposerLayout.PanelPose(0, scale, 190, 180);
+            double x = 190 + (close.x() + .5 - 190) * scale;
+            double y = 180 + (close.y() + .5 - 180) * scale;
+            assertTrue(close.contains(pose.unzoomX(x), pose.unzoomY(y)));
+            assertFalse(close.contains(pose.unzoomX(x - scale), pose.unzoomY(y)));
+        }
+    }
+
+    @Test void slideTravelsTheEntireWidthIncludingTheDock() {
+        int right = ComposerLayout.RAIL + ComposerLayout.LIST + 500;
+        assertEquals(0, right + ComposerLayout.panelOffset(right, 0));
+        assertEquals(right / 2, right + ComposerLayout.panelOffset(right, .5f));
+        assertEquals(0, ComposerLayout.panelOffset(right, 1));
+    }
+
+    @Test void headerOnlyAcceptsBannersBetweenTheTitleAndClock() {
+        var box = ComposerLayout.headerBanner(140, 500, 52, 38, 140, 19, 0);
+        assertNotNull(box);
+        assertTrue(box.x() > 140 + ComposerLayout.HEADER_INSET + 52);
+        assertTrue(box.y() + box.h() <= ComposerLayout.HEADER_HEIGHT);
+        assertNull(ComposerLayout.headerBanner(140, 180, 52, 38, 140, 19, 0));
+        assertNull(ComposerLayout.headerBanner(140, 500, 52, 38, 140, 36, 0));
+    }
+
+    @Test void quickChatKeepsTheEditorAndLastRowAboveTools() {
+        assertEquals(0, ComposerLayout.quickChatRows(0, 110));
+        assertEquals(2, ComposerLayout.quickChatRows(10, 110));
+        assertEquals(6, ComposerLayout.quickChatRows(10, 490));
+        for (int top = 60; top < 300; top++) {
+            int rows = ComposerLayout.quickChatRows(10, top);
+            int height = ComposerLayout.quickChatHeight(rows * ComposerLayout.BUTTON, ComposerLayout.GAP);
+            assertTrue(rows > 0 && ComposerLayout.popupTop(top, height) + height <= top - ComposerLayout.GAP);
+        }
+    }
+
+    @Test void notificationsAvoidHeaderAtBothSidesOfTheWidthBoundary() {
+        var wide = ComposerLayout.banner(420, 240, 120, 150);
+        assertTrue(wide.x() > 240);
+        assertEquals(0, wide.y());
+        var narrow = ComposerLayout.banner(240, 240, 120, 60);
+        assertEquals(60, narrow.x());
+        assertTrue(narrow.y() > 2 * ComposerLayout.HEADER_CENTER);
+        assertEquals(300, ComposerLayout.banner(420, 240, 120, 500).x());
+    }
+
+    @Test void railRemainsSeparatedOnShortScreens() {
+        for (int height = 80; height <= 320; height++) {
+            int bottom = ComposerLayout.HEADER_HEIGHT;
+            for (int index = 0; index < 4; index++) {
+                var button = ComposerLayout.railButton(height, index);
+                assertTrue(button.y() >= bottom);
+                assertTrue(button.w() >= UiFeedback.ICON);
+                assertFalse(button.contains(0, button.y()));
+                assertFalse(button.contains(button.x(), button.y() + button.h()));
+                bottom = button.y() + button.h();
+            }
+            assertTrue(bottom <= height);
+        }
+    }
+
+    @Test void pickerUsesWholeRowsWithoutCoveringComposer() {
+        for (int top = 64; top < 240; top++) {
+            for (int size : new int[]{18, 26}) {
+                int h = ComposerLayout.gridHeight(top, 29, size, 6);
+                assertEquals(0, (h - 29) % size);
+                assertTrue(h >= 29 + size);
+                assertTrue(ComposerLayout.popupTop(top, h) + h <= top - ComposerLayout.GAP);
+            }
+        }
+    }
+
+    @Test void interruptingPopupDoesNotJumpToFullOpacity() {
+        var feedback = new UiFeedback();
+        feedback.frame(150, true);
+        float before = feedback.popupPhase(100, 0);
+        assertEquals(.25f, before);
+        assertEquals(before, feedback.popupPhase(100, 150));
+        assertEquals(0f, feedback.popupPhase(150, 150));
+        feedback.frame(225, true);
+        assertEquals(before / 2, feedback.popupPhase(100, 150));
+        feedback.frame(300, true);
+        assertEquals(0f, feedback.popupPhase(100, 150));
+    }
+
+    @Test void turningMotionBackOnDoesNotReplayOldPress() {
+        var f = new UiFeedback();
+        f.frame(20, true);
+        f.press("send", 20);
+        f.frame(25, false);
+        assertEquals(1f, f.level("send", UiFeedback.Family.ACTION, true, false));
+        f.frame(30, true);
+        assertEquals(1f, f.level("send", UiFeedback.Family.ACTION, true, false));
+    }
+
     @Test void clickIsDistinctFromHoverAndReturnsToHoverWithoutMovingThePointer() {
         var track = new UiFeedback.Track();
         var family = UiFeedback.Family.ACTION;
@@ -44,6 +169,31 @@ class ComposerInteractionTest {
         assertEquals(0f, track.sample(family,false,false,92,false));
     }
 
+    @Test void backdropAndInputStayContinuousWhenReplyOpens() {
+        var normal = new ComposerLayout(140, 270 - ComposerLayout.HEIGHT, 250);
+        var reply = new ComposerLayout(140, normal.top() - ComposerLayout.CHIP, 250, true);
+        assertEquals(normal.conversation(), reply.conversation());
+        assertEquals(normal.field(), reply.field());
+        for (var layout : new ComposerLayout[]{normal, reply}) {
+            var bg = layout.conversation();
+            assertEquals(270, bg.y() + bg.h());
+            var input = layout.inputSurface();
+            int bottom = bg.y()+bg.h()-input.y()-input.h();
+            assertEquals(ComposerLayout.GUTTER, bottom);
+            assertEquals(bottom, input.x()-bg.x());
+            assertEquals(bottom, bg.x()+bg.w()-input.x()-input.w());
+            assertEquals(layout.replying() ? ComposerLayout.CHIP : 0, input.h()-layout.field().h());
+            var surface = layout.surface();
+            for (var tool : ComposerLayout.Tool.values()) {
+                var box = layout.tool(tool);
+                assertEquals(ComposerLayout.GAP, input.y()-box.y()-box.h());
+                assertTrue(surface.contains(box.x(), box.y()));
+                assertTrue(surface.contains(box.x()+box.w()-1, box.y()+box.h()-1));
+            }
+            assertEquals(layout.field().y()+layout.field().h(), surface.y()+surface.h());
+        }
+    }
+
     @Test void headerAndComposerShareAxesEvenAtMinimumWidth() {
         for (int w : new int[]{100, 241, 400}) {
             var layout = new ComposerLayout(140, 310, w);
@@ -60,7 +210,9 @@ class ComposerInteractionTest {
             assertEquals(menu.x()+menu.w()/2, more.x()+more.w()/2);
             assertEquals(close.x()+close.w()/2, layout.send().x()+layout.send().w()/2);
             assertEquals(menu.y()+menu.h()/2, ComposerLayout.HEADER_CENTER);
-            assertEquals(ComposerLayout.PUBLIC_Y + 8, ComposerLayout.SEARCH_Y + ComposerLayout.SEARCH_HEIGHT/2);
+            var first = ComposerLayout.railButton(320, 0);
+            assertTrue(ComposerLayout.SEARCH_Y >= ComposerLayout.HEADER_HEIGHT + ComposerLayout.GAP);
+            assertEquals(first.y() + first.h()/2, ComposerLayout.SEARCH_Y + ComposerLayout.SEARCH_HEIGHT/2);
             assertFalse(close.contains(close.x()+close.w(), close.y()));
         }
     }
@@ -91,5 +243,27 @@ class ComposerInteractionTest {
             float t = x / 112f;
             assertEquals(ComposerLayout.slide(t), 1 - ComposerLayout.slide(1 - t), 0.00001f);
         }
+    }
+
+    @Test void nestedControlsShareTheSameInsetAtAnyWidth() {
+        for (int width : new int[]{100, 101, 390, 961}) {
+            for (boolean replying : new boolean[]{false, true}) {
+                var layout = new ComposerLayout(17, 99, width, replying);
+                var field = layout.field();
+                var editor = layout.editor();
+                var send = layout.send();
+                int edge = editor.x() - field.x();
+                assertEquals(edge, editor.y() - field.y());
+                assertEquals(edge, field.y()+field.h()-editor.y()-editor.h());
+                assertEquals(edge, field.x()+field.w()-send.x()-send.w());
+                assertEquals(edge, send.x()-editor.x()-editor.w());
+                assertEquals(editor.y(), send.y());
+                assertEquals(editor.h(), send.h());
+                assertEquals(editor.h(), send.w());
+                assertEquals(editor.x()+editor.w()-layout.inputX()-layout.inputWidth(), layout.inputX()-editor.x());
+            }
+        }
+        assertEquals(0, com.niuqu.e33chat.render.UiTokens.innerRadius(0, 4));
+        assertEquals(3, com.niuqu.e33chat.render.UiTokens.innerRadius(6, 3));
     }
 }

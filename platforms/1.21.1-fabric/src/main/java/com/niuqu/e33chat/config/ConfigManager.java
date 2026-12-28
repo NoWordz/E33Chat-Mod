@@ -48,7 +48,7 @@ public final class ConfigManager {
             c.systemChatAsBubble(),
             c.antiSpam(), c.chatHistoryEnabled(),
             c.historyRetentionDays(), c.timeSeparatorMinutes(),
-            c.panelWidth(), c.uiScale() < 75 || c.uiScale() > 200 ? 200 : c.uiScale(), c.panelFullscreen(), c.twelveHour(), c.bubbleCornerRadius(),
+            c.panelWidth(), c.uiScale() < 75 || c.uiScale() > 200 ? d.uiScale() : c.uiScale(), c.panelFullscreen(), c.twelveHour(), c.bubbleCornerRadius(),
             c.ownBubbleColor() != null ? c.ownBubbleColor() : d.ownBubbleColor(),
             c.otherBubbleColor() != null ? c.otherBubbleColor() : d.otherBubbleColor(),
             c.ownTextColor() != null ? c.ownTextColor() : d.ownTextColor(),
@@ -91,8 +91,12 @@ public final class ConfigManager {
             c.bannerOpacity() != null ? c.bannerOpacity() : d.bannerOpacity(),
             c.bubbleSize() != null ? c.bubbleSize() : d.bubbleSize(),
             c.panelBgImage() != null ? c.panelBgImage() : d.panelBgImage(),
-            c.panelBgOpacity() != null ? c.panelBgOpacity() : d.panelBgOpacity(),
-            c.panelBgCrop() != null ? c.panelBgCrop() : d.panelBgCrop());
+            c.panelBgOpacity() == null ? 100 : Math.max(0, Math.min(100, c.panelBgOpacity())),
+            c.panelBgBrightness() == null ? 100 : Math.max(0, Math.min(100, c.panelBgBrightness())),
+            c.panelBgCrop() != null ? c.panelBgCrop() : d.panelBgCrop(),
+            c.glassMode() != null ? c.glassMode() : d.glassMode(),
+            c.blurStrength() == null ? d.blurStrength() : Math.max(0, Math.min(300, c.blurStrength())),
+            c.cardOpacity() == null ? d.cardOpacity() : Math.max(70, Math.min(100, c.cardOpacity())));
     }
 
     public static void save(Path path, ChatBubbleConfig config) {

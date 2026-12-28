@@ -45,6 +45,7 @@ public final class UiLabel {
         int width = label == null ? 0 : label.width() - 2;
         draw(g, text, style, centerX - width/2, centerY, limit, argb, false);
     }
+    public static int labelWidth(String text, Style style) { return CACHE.labelWidth(text, style); }
     public static int bodyWidth(String value) {
         if (DesktopLabels.composed(value)) return (int)Math.ceil(editorCluster(value));
         double width = 0;

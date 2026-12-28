@@ -1,5 +1,6 @@
 package com.niuqu.e33chat.ui;
 import com.niuqu.e33chat.render.UiTokens;
+import com.niuqu.e33chat.render.ComposerLayout;
 import com.niuqu.e33chat.render.UiLabel;
 import com.niuqu.e33chat.render.DesktopLabels;
 import com.niuqu.e33chat.render.UiFeedback;
@@ -25,7 +26,6 @@ public class ChatSettingsMenu {
     public static final int ACTION_CLEAR = 4;
     /** handleClick return: clear-history first click on an empty history. */
     public static final int ACTION_CLEAR_EMPTY = -2;
-    private static final int CLEAR_RED = 0xFFFF5555;
     /** Window in ms between the first click (arm) and the confirming second click. */
     private static final long ARM_MS = 1000;
 
@@ -41,6 +41,10 @@ public class ChatSettingsMenu {
     // turns red; a second click within ARM_MS executes, anything else cancels.
     private boolean clearArmed;
     private long clearArmedAt;
+
+    public static ComposerLayout.Box bounds(int panelX, int panelW, int barTop) {
+        return ComposerLayout.popup(panelX, panelW, barTop, W, COUNT * ROW_H + UiTokens.LG);
+    }
 
     private void requestClose() {
         if (closeRequest != null) closeRequest.run();
@@ -62,12 +66,10 @@ public class ChatSettingsMenu {
             Function<String, Identifier> iconTex, float alpha, UiFeedback feedback) {
         if (!visible) return;
         int a255 = (int) (255 * alpha);
-        int menuH = COUNT * ROW_H + UiTokens.LG;
-        int px = com.niuqu.e33chat.render.ComposerLayout.popupLeft(panelX);
-        int w = Math.min(W, panelW - 2 * UiFeedback.INSET);
-        int py = com.niuqu.e33chat.render.ComposerLayout.popupTop(barTop, menuH);
+        var box = bounds(panelX, panelW, barTop);
+        int px = box.x(), py = box.y(), w = box.w(), menuH = box.h();
 
-        com.niuqu.e33chat.render.RoundRectRenderer.floatingPanel(g, px, py, w, menuH, c.inputBg(), alpha);
+        com.niuqu.e33chat.render.RoundRectRenderer.floatingPanel(g, px, py, w, menuH, c.popupBg(), alpha);
 
         Identifier[] icons = {
             iconTex.apply("search"), iconTex.apply("quick_chat"),
@@ -82,16 +84,17 @@ public class ChatSettingsMenu {
 
         for (int i = 0; i < COUNT; i++) {
             int ry = py + UiTokens.SM + i * ROW_H;
-            boolean hover = mouseX >= px && mouseX < px + w
+            boolean hover = mouseX >= px+UiTokens.SM && mouseX < px+w-UiTokens.SM
                 && mouseY >= ry && mouseY < ry + ROW_H;
-            float level = feedback.level(i, UiFeedback.Family.ROW, hover, i == CLEAR_ROW && clearArmed);
-            if (level > 0) com.niuqu.e33chat.render.RoundRectRenderer.fill(g,
-                    px+UiTokens.SM, ry+UiTokens.HAIRLINE, px+w-UiTokens.SM, ry+ROW_H-UiTokens.HAIRLINE, UiFeedback.Family.ROW.radius,
-                    UiFeedback.emphasis(c.sidebarItemHover(), level, alpha));
+            boolean armed = i == CLEAR_ROW && clearArmed;
+            float level = feedback.level("tools." + i, UiFeedback.Family.ROW, hover, false);
+            if (armed || level > 0) com.niuqu.e33chat.render.RoundRectRenderer.inset(g,
+                    px+UiTokens.SM, ry, px+w-UiTokens.SM, ry+ROW_H, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, UiTokens.SM),
+                    armed ? ChatBubbleTheme.fade(c.dangerSurface(level), alpha) : c.popupItem(false, level, alpha));
             ChatBubbleScreen.drawTextureIconAlpha(g, icons[i], px + UiTokens.MD, ry + (ROW_H-UiFeedback.ICON)/2, UiFeedback.ICON, alpha);
             int maxTextW = w - UiTokens.MENU_TEXT_RESERVE;
             int color = clearArmed && i == CLEAR_ROW
-                ? ChatBubbleTheme.alphaBlend(CLEAR_RED, a255)
+                ? ChatBubbleTheme.alphaBlend(c.dangerText(c.dangerSurface(level)), a255)
                 : ChatBubbleTheme.alphaBlend(c.textPrimary(), a255);
             UiLabel.draw(g, labels[i], DesktopLabels.Style.LABEL, px + UiTokens.MENU_LABEL, ry + ROW_H / 2, maxTextW, color, false);
         }
@@ -100,7 +103,7 @@ public class ChatSettingsMenu {
     /** @param now same monotonic clock the screen feeds to {@link #maybeExpire}
      *  (Util.getMillis / getMeasuringTimeMs) — arming with the wall clock made
      *  the ARM_MS window uncomparable and the confirm unexpired forever. */
-    public int handleClick(int mx, int my, int panelX, int panelW, int barTop, int iconS, long now) {
+    public int handleClick(int mx, int my, int panelX, int panelW, int barTop, int iconS, long now, UiFeedback feedback) {
         if (!visible) return -1;
         var more = new com.niuqu.e33chat.render.ComposerLayout(panelX, barTop, panelW)
             .tool(com.niuqu.e33chat.render.ComposerLayout.Tool.MORE);
@@ -110,12 +113,10 @@ public class ChatSettingsMenu {
             return -1;
         }
 
-        int menuH = COUNT * ROW_H + UiTokens.LG;
-        int px = com.niuqu.e33chat.render.ComposerLayout.popupLeft(panelX);
-        int w = Math.min(W, panelW - 2 * UiFeedback.INSET);
-        int py = com.niuqu.e33chat.render.ComposerLayout.popupTop(barTop, menuH);
+        var box = bounds(panelX, panelW, barTop);
+        int px = box.x(), py = box.y(), w = box.w(), menuH = box.h();
 
-        if (mx < px || mx >= px + w || my < py + UiTokens.SM || my >= py + menuH - UiTokens.SM) {
+        if (mx < px+UiTokens.SM || mx >= px+w-UiTokens.SM || my < py + UiTokens.SM || my >= py + menuH - UiTokens.SM) {
             resetClearArmed();
             requestClose();
             return -1;
@@ -123,6 +124,7 @@ public class ChatSettingsMenu {
 
         int row = Math.floorDiv(my - py - UiTokens.SM, ROW_H);
         if (row >= 0 && row < COUNT) {
+            feedback.press("tools." + row, now);
             if (row == CLEAR_ROW) {
                 long armedFor = now - clearArmedAt;
                 if (clearArmed && armedFor >= 0 && armedFor <= ARM_MS) {

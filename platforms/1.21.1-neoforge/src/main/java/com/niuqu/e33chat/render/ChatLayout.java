@@ -5,7 +5,7 @@ public record ChatLayout(int panelX, int panelW, int titleY, int msgTop, int msg
 
     public static final int TITLE_H = 24;
     public static final int BAR_H = ComposerLayout.HEIGHT;
-    public static final int PAD = UiTokens.PAD;
+    public static final int PAD = ComposerLayout.MESSAGE_PAD;
     static final int NOTIF_H = 14;
     public static final int SIDEBAR_W = 90;
 

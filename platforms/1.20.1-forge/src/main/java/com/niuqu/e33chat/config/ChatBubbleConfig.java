@@ -1,4 +1,7 @@
 package com.niuqu.e33chat.config;
+
+import com.niuqu.e33chat.render.UiViewport;
+import com.niuqu.e33chat.render.GlassMode;
 import com.niuqu.e33chat.render.ChatBubbleTheme;
 import com.niuqu.e33chat.render.Animation;
 import com.niuqu.e33chat.render.Appearance;
@@ -44,8 +47,12 @@ public class ChatBubbleConfig {
     public static final ForgeConfigSpec.BooleanValue TWELVE_HOUR;
     public static final ForgeConfigSpec.BooleanValue BLUR_ENABLED;
     public static final ForgeConfigSpec.IntValue PANEL_OPACITY;
+    public static final ForgeConfigSpec.IntValue BLUR_STRENGTH;
+    public static final ForgeConfigSpec.IntValue CARD_OPACITY;
+    public static final ForgeConfigSpec.EnumValue<GlassMode> GLASS_MODE;
     public static final ForgeConfigSpec.ConfigValue<String> PANEL_BG_IMAGE;
     public static final ForgeConfigSpec.IntValue PANEL_BG_OPACITY;
+    public static final ForgeConfigSpec.IntValue PANEL_BG_BRIGHTNESS;
     public static final ForgeConfigSpec.ConfigValue<String> PANEL_BG_CROP;
     public static final ForgeConfigSpec.BooleanValue DEBUG_LOG;
     public static final ForgeConfigSpec.BooleanValue SOUND_SYSTEM;
@@ -123,7 +130,7 @@ public class ChatBubbleConfig {
             .translation("e33chat.config.debug_log")
             .define("debug_log", false);
 
-        UI_SCALE = builder.translation("e33chat.config.ui_scale").defineInRange("ui_scale", 200, 75, 200);
+        UI_SCALE = builder.translation("e33chat.config.ui_scale").defineInRange("ui_scale", UiViewport.DEFAULT_PERCENT, 75, 200);
         PANEL_WIDTH = builder
             .comment("Chat panel width in physical screen pixels (400-1600, independent of GUI scale and aspect ratio)")
             .translation("e33chat.config.panel_width")
@@ -136,10 +143,13 @@ public class ChatBubbleConfig {
             .define("panel_fullscreen", false);
 
         BLUR_ENABLED = builder
-            .comment("Enable gaussian blur effect behind the chat panel background. Panel-wide blur is the most expensive effect per visual gain (2.3.5 frame-drop lesson, 07 report: keep blur for popups only) - off by default since 2.3.16")
+            .comment("Enable five-pass Kawase backdrop blur")
             .translation("e33chat.config.blur_enabled")
             .define("blur_enabled", true);
 
+        GLASS_MODE = builder.translation("e33chat.config.glass").defineEnum("glass_mode", GlassMode.DEFAULT);
+        CARD_OPACITY = builder.translation("e33chat.config.card_opacity").defineInRange("card_opacity", 90, 70, 100);
+        BLUR_STRENGTH = builder.translation("e33chat.config.blur_strength").defineInRange("blur_strength", 100, 0, 300);
         PANEL_OPACITY = builder
             .comment("Chat panel background opacity percentage (0-100). 0 = fully transparent, 100 = fully opaque")
             .translation("e33chat.config.panel_opacity")
@@ -152,15 +162,16 @@ public class ChatBubbleConfig {
             .define("panel_bg_image", "");
 
         PANEL_BG_OPACITY = builder
-            .comment("Custom panel background image opacity percentage (0-100); scales on top of the panel opacity")
+            .comment("Custom panel background image opacity percentage (0-100)")
             .translation("e33chat.config.panel_bg_opacity")
             .defineInRange("panel_bg_opacity", 100, 0, 100);
 
+        PANEL_BG_BRIGHTNESS = builder
+            .translation("e33chat.config.panel_bg_brightness")
+            .defineInRange("panel_bg_brightness", 100, 0, 100);
+
         PANEL_BG_CROP = builder
-            .comment("Framing of the custom panel background: \"centerX,centerY,zoom\" in normalized",
-                "units. 0.5,0.5 centers the picture and zoom 1 is the widest view that still covers",
-                "the panel's aspect ratio; larger zoom tightens it. Blank = centered, widest view.",
-                "Set from the settings screen (Adjust framing); not meant to be typed by hand")
+            .comment("Normalized centerX,centerY,width,height or legacy centerX,centerY,zoom. Blank uses cover.")
             .translation("e33chat.config.panel_bg_crop")
             .define("panel_bg_crop", "");
 

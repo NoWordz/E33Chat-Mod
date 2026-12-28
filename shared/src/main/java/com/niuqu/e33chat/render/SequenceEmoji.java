@@ -43,26 +43,73 @@ final class SequenceEmoji extends GraphicAttribute {
         return result;
     }
 
+    private static Map<String, EmojiResources.Source> overrides = Map.of();
+    private static final Set<String> failed = new HashSet<>();
+
+    static void reload(Map<String, EmojiResources.Source> resources) {
+        overrides = Map.copyOf(resources);
+        CACHE.clear();
+        failed.clear();
+    }
+
     static boolean possible(String text) {
-        return text.indexOf('\u200d') >= 0 || text.indexOf('\u20e3') >= 0 || text.indexOf('\ud83c') >= 0 || text.indexOf('\udb40') >= 0;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch >= 0x2000 && ch <= 0x2bff || ch == 0xfe0f || ch >= 0xd83c && ch <= 0xd83e) return true;
+        }
+        return false;
+    }
+
+    private static String key(String cluster) {
+        if (!possible(cluster)) return null;
+        if (Holder.DATA.containsKey(cluster)) return cluster;
+        String base = cluster.replace("\ufe0f", "");
+        if (Holder.DATA.containsKey(base)) return base;
+        // Some packs supply extra skin-tone sequences. Never promote bare text or components.
+        return overrides.containsKey(base) && !failed.contains(base) && base.codePointCount(0, base.length()) > 1
+                && base.codePointAt(0) >= 0x1f000 ? base : null;
     }
 
     static boolean contains(String text) {
         if (!possible(text)) return false;
         var it = CLUSTER.matcher(text);
-        while (it.find()) if (it.end()-it.start() > 1 && Holder.DATA.containsKey(it.group().replace("\ufe0f", ""))) return true;
+        while (it.find()) if (key(it.group()) != null) return true;
         return false;
     }
 
-    static synchronized SequenceEmoji find(String cluster, float size) {
-        String key = cluster.replace("\ufe0f", "");
-        var bytes = Holder.DATA.get(key);
-        if (bytes == null) return null;
+    private static BufferedImage decode(InputStream stream) throws IOException {
+        try (stream; var input = new javax.imageio.stream.MemoryCacheImageInputStream(stream)) {
+            var readers = ImageIO.getImageReadersByFormatName("png");
+            var reader = readers.next();
+            try {
+                reader.setInput(input, true, true);
+                int side = reader.getWidth(0);
+                if (side < 1 || side > 512 || reader.getHeight(0) != side)
+                    throw new IOException("Expected square emoji up to 512px");
+                return reader.read(0);
+            } finally { reader.dispose(); }
+        }
+    }
+
+    static SequenceEmoji find(String cluster, float size) {
+        String key = key(cluster);
+        if (key == null) return null;
         var image = CACHE.get(key);
         if (image == null) {
+            var source = overrides.get(key.replace("\ufe0f", ""));
+            if (source != null && !failed.contains(key)) {
+                try { image = decode(source.open()); }
+                catch (IOException | IllegalArgumentException ex) {
+                    failed.add(key);
+                    LOG.log(System.Logger.Level.WARNING, "Invalid Modern UI emoji; falling back for " + key, ex);
+                }
+            }
             try {
-                image = ImageIO.read(new ByteArrayInputStream(bytes));
-                if (image == null) throw new IOException("Invalid emoji image");
+                if (image == null) {
+                    byte[] bundled = Holder.DATA.get(key);
+                    if (bundled == null) return null;
+                    image = decode(new ByteArrayInputStream(bundled));
+                }
                 if (CACHE.size() >= 128) CACHE.remove(CACHE.keySet().iterator().next());
                 CACHE.put(key, image);
             } catch (IOException ex) {

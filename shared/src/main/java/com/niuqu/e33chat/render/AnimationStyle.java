@@ -1,5 +1,4 @@
 package com.niuqu.e33chat.render;
-import com.niuqu.e33chat.render.Animation;
 
 /**
  * Per-element animation style. SLIDE keeps the classic slide-in/out, FADE
@@ -16,7 +15,7 @@ public enum AnimationStyle {
     public static AnimationStyle parse(String s) {
         if (s == null) return SLIDE;
         try {
-            return valueOf(s.toUpperCase());
+            return valueOf(s.toUpperCase(java.util.Locale.ROOT));
         } catch (IllegalArgumentException e) {
             return SLIDE;
         }

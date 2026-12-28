@@ -11,6 +11,15 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class PanelBackgroundCropTest {
 
+    @Test void freeCropSurvivesResizeAndClampsAtImageEdges() {
+        var frame = PanelBackground.parseCrop("0.9,0.1,0.5,0.4");
+        assertEquals(frame, PanelBackground.parseCrop(PanelBackground.formatCrop(frame)));
+        for (int width : new int[]{100, 800})
+            assertArrayEquals(new int[]{400, 0, 400, 200}, PanelBackground.sourceRect(800, 500, width, 300, frame));
+        for (String invalid : new String[]{"0,0,1,NaN", "0,0,0,1", "0,0,1,2"})
+            assertEquals(PanelBackground.Crop.DEFAULT, PanelBackground.parseCrop(invalid));
+    }
+
     // ---- parse / format round trip ----
 
     @Test void blankOrMalformedCropFallsBackToDefault() {

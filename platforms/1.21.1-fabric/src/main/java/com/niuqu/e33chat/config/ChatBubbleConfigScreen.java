@@ -1,4 +1,6 @@
 package com.niuqu.e33chat.config;
+
+import com.niuqu.e33chat.render.GlassMode;
 import com.niuqu.e33chat.render.UiTokens;
 import com.niuqu.e33chat.render.UiViewport;
 import com.niuqu.e33chat.render.UiFeedback;
@@ -41,29 +43,32 @@ public class ChatBubbleConfigScreen extends Screen {
         return theme.colors();
     }
 
-    private static final int HEADER_H = 32;
-    private static final int PREVIEW_H = 44;
-    private static final int PREVIEW_GAP = UiTokens.LG;
+    private static final int HEADER_H = 28;
     private static final int CAT_ROW_H = 22;
-    private static final int SUB_ROW_H = 18;
-    private static final int ACCENT = ChatBubbleTheme.ACCENT;
     private static final int SCROLLBAR_W = 6;
-    private static final String[] PALETTE = {"#FFFFFF", "#000000", "#FF5555", "#FFAA00", "#55FF55", "#5555FF", "#FF55FF", "#1E90FF"};
-    private static final int PALETTE_W = PALETTE.length * UiTokens.SECTION - UiTokens.XS;
 
     private ConfigLayout layout;
     private final List<Integer> widgetCounts = new ArrayList<>();
-    private int rowHeight, treeTop, treeX, treeWidth, inputWidth;
-    private int dividerX, optLabelX, inputX, previewX;
+    private int treeTop, treeX, treeWidth, inputWidth;
+    private int dividerX, optLabelX, inputX;
+    private static final String BUBBLES = "e33chat.config.section.bubble_font";
     private int selectedCat;
-    private int selectedSub = -1;
-    private final com.niuqu.e33chat.render.SmoothScrollPane rightPane = new com.niuqu.e33chat.render.SmoothScrollPane();
-    private final com.niuqu.e33chat.render.SmoothScrollPane treePane = new com.niuqu.e33chat.render.SmoothScrollPane();
+    private int notificationPage;
+    private final List<GlassButton> notificationTabs = new ArrayList<>();
+    private final int[] notificationOffsets = new int[3];
+    private String playerDraft = "";
+    private TextFieldWidget playerInput;
+    private GlassButton addPlayer;
+    private static final String SETTINGS = "e33chat.config.";
+
+    private ColorPicker picker;
+    private final com.niuqu.e33chat.render.SmoothScrollPane rightPane = new com.niuqu.e33chat.render.SmoothScrollPane(net.minecraft.util.Util::getMeasuringTimeMs);
+    private final com.niuqu.e33chat.render.SmoothScrollPane treePane = new com.niuqu.e33chat.render.SmoothScrollPane(net.minecraft.util.Util::getMeasuringTimeMs);
     private final List<ClickableWidget> scrollWidgets = new ArrayList<>();
-    private final boolean[] expanded = {true, true, true, true, true};
 
     // ---- mutable copies (loadFromConfig → widget edits → saveToConfig) ----
     private ChatBubbleTheme theme;
+    private GlassMode glassMode;
     private boolean enabled, redDotEnabled, hideChatIcon, animationEnabled;
     private int hudIconX, hudIconY;
     private boolean systemChatAsBubble;
@@ -72,13 +77,14 @@ public class ChatBubbleConfigScreen extends Screen {
     private String uploadUrl = "";
     private String panelBgImage = "";
     private int panelBgOpacity = 100;
+    private int panelBgBrightness = 100;
     private String panelBgCrop = "";
     private boolean soundPublic, soundSystem, soundWhisper;
     private boolean debugLog, preserveInput, colorCodes, closeChatOnSend;
     private boolean mentionBannerEnabled, systemBannerEnabled, mentionSoundEnabled, mentionRequireAt, mentionWhisperBanner;
     private boolean blurEnabled, ownMentionNotify, ownQuoteNotify, ownWhisperNotify;
     private int mentionBannerDuration, timeSeparatorMinutes;
-    private int uiScale, panelWidth, bubbleCornerRadius, panelOpacity, soundVolume, bannerCornerRadius, bannerOpacity;
+    private int cardOpacity, blurStrength, uiScale, panelWidth, bubbleCornerRadius, panelOpacity, soundVolume, bannerCornerRadius, bannerOpacity;
     private boolean panelFullscreen;
     private boolean twelveHour;
     private int bannerOffsetX, bannerOffsetY, bannerMaxStack;
@@ -128,19 +134,9 @@ public class ChatBubbleConfigScreen extends Screen {
 
     private List<Cat> cats;
 
-    private int bubbleFontSub() {
-        int s = 0;
-        for (Opt o : cats.get(0).opts()) {
-            if (o.isHeader()) {
-                if (o.key().equals("e33chat.config.section.bubble_font")) return s;
-                s++;
-            }
-        }
-        return -1;
-    }
-
     private boolean showPreview() {
-        return selectedCat == 0 && selectedSub == bubbleFontSub();
+        return cats.get(selectedCat).key().equals(BUBBLES)
+            && viewBottom() - treeTop >= layout.previewHeight() + rowHeight();
     }
 
     private void snapshotAll() {
@@ -158,6 +154,7 @@ public class ChatBubbleConfigScreen extends Screen {
     @SuppressWarnings({"rawtypes", "unchecked"})
     private void trackConfigFields() {
         tracked.clear();
+        tracked.add(track(() -> panelBgCrop, v -> panelBgCrop = v));
         for (List<SectionDef> cat : CAT_SECTIONS)
             for (SectionDef s : cat)
                 for (OptionDef d : s.opts()) {
@@ -198,12 +195,15 @@ public class ChatBubbleConfigScreen extends Screen {
             ChatBubbleClientSetup.config().uploadExtra(),
             ChatBubbleClientSetup.config().uploadResponse(),
             messageGap, avatarSize, hideRepeatedAvatars, closeChatOnSend, bannerOpacity, bubbleSize,
-            panelBgImage, panelBgOpacity, panelBgCrop));
+            panelBgImage, panelBgOpacity, panelBgBrightness, panelBgCrop, glassMode, blurStrength, cardOpacity));
     }
 
     private void loadFromConfig() {
         var cfg = ChatBubbleClientSetup.config();
         theme = ChatBubbleTheme.preset(cfg.theme());
+        glassMode = cfg.glassMode();
+        blurStrength = cfg.blurStrength();
+        cardOpacity = cfg.cardOpacity();
         enabled = cfg.enabled(); redDotEnabled = cfg.redDotEnabled();
         hideChatIcon = cfg.hideChatIcon(); hudIconX = cfg.hudIconX() != null ? cfg.hudIconX() : 3;
         hudIconY = cfg.hudIconY() != null ? cfg.hudIconY() : 20;
@@ -248,13 +248,14 @@ public class ChatBubbleConfigScreen extends Screen {
         bubbleSize = cfg.bubbleSize() != null ? cfg.bubbleSize() : 9;
         panelBgImage = cfg.panelBgImage() != null ? cfg.panelBgImage() : "";
         panelBgOpacity = cfg.panelBgOpacity() != null ? cfg.panelBgOpacity() : 100;
+        panelBgBrightness = cfg.panelBgBrightness() != null ? cfg.panelBgBrightness() : 100;
         panelBgCrop = cfg.panelBgCrop() != null ? cfg.panelBgCrop() : "";
         hideRepeatedAvatars = cfg.hideRepeatedAvatars() != null && cfg.hideRepeatedAvatars();
     }
 
     // ---- ChatScrollbar geometry inline ----
     private static int sbThumbH(int trackH, int totalH) {
-        return Math.max(8, (int) ((long) trackH * trackH / totalH));
+        return com.niuqu.e33chat.render.ChatScrollbar.thumbHeight(trackH, totalH);
     }
     private static int sbThumbY(int top, int trackH, int th, int offset, int maxScroll) {
         if (maxScroll <= 0 || trackH <= th) return top;
@@ -265,10 +266,10 @@ public class ChatBubbleConfigScreen extends Screen {
     }
 
     // Chatsheet geometry helpers (scrollbar width constant from render/ChatScrollbar)
-    private int rTrackX() { return layout.right() - UiTokens.MD - SCROLLBAR_W; }
+    private int rTrackX() { return layout.panelRight() - ConfigLayout.PAD - (calcMaxScroll() > 0 ? SCROLLBAR_W : 0); }
     private int rTrackH() { return viewBottom() - viewTop(); }
     private int rTotalH() { return calcMaxScroll() + rTrackH(); }
-    private int tTrackX() { return dividerX - SCROLLBAR_W - UiTokens.XS; }
+    private int tTrackX() { return layout.navRight() - ConfigLayout.PAD - SCROLLBAR_W; }
     private int tTrackH() { return viewBottom() - treeTop; }
     private int tTotalH() { return calcTreeMaxScroll() + tTrackH(); }
 
@@ -281,8 +282,9 @@ public class ChatBubbleConfigScreen extends Screen {
     }
 
     private void tickAnims() {
-        rightPane.tick(calcMaxScroll());
-        treePane.tick(calcTreeMaxScroll());
+        boolean motion = com.niuqu.e33chat.ChatBubbleClientSetup.config().animationEnabled();
+        rightPane.tick(calcMaxScroll(), motion);
+        treePane.tick(calcTreeMaxScroll(), motion);
         relayoutWidgets();
     }
 
@@ -304,36 +306,40 @@ public class ChatBubbleConfigScreen extends Screen {
         int wi = 0, row = 0;
         for (Opt opt : visibleOpts()) {
             if (opt.isHeader()) { y += HEADER_H; continue; }
-            int cy = y + layout.controlOffset();
+            int cy = y + controlOffset();
             int count = widgetCounts.get(row++);
             for (int k = 0; k < count; k++) {
                 ClickableWidget w = scrollWidgets.get(wi++);
                 w.setY(cy);
-                w.visible = cy >= viewTop() && cy + 20 <= viewBottom();
+                w.visible = cy < viewBottom() && cy + w.getHeight() > viewTop();
+                if (!w.visible && getFocused() == w) setFocused(null);
             }
-            y += rowHeight * opt.rows();
+            y += rowHeight() * opt.rows();
         }
     }
 
-    private int optAreaW() { return previewX - optLabelX - UiTokens.SM; }
-    private int paletteX() { return optLabelX; }
-    private int viewTop() { return showPreview() ? treeTop + PREVIEW_H + PREVIEW_GAP : treeTop; }
-    private int viewBottom() { return layout.bottom() - 35; }
+    private int optAreaW() { return rTrackX() - optLabelX - (calcMaxScroll() > 0 ? UiTokens.XS : 0); }
+    private int rowHeight() {
+        return notifications() && !layout.stacked() ? 22 : layout.rowHeight();
+    }
+    private int controlOffset() {
+        return notifications() && !layout.stacked() ? 1 : layout.controlOffset();
+    }
+    private int viewTop() {
+        if (notifications()) return treeTop + SettingsPages.TAB_HEIGHT;
+        return showPreview() ? treeTop + layout.previewHeight() : treeTop;
+    }
+    private int viewBottom() { return layout.viewBottom(); }
 
     private int calcMaxScroll() {
         int total = 0;
         for (Opt opt : visibleOpts())
-            total += opt.isHeader() ? HEADER_H : rowHeight * opt.rows();
+            total += opt.isHeader() ? HEADER_H : rowHeight() * opt.rows();
         return Math.max(0, viewTop() + total - viewBottom());
     }
 
     private int calcTreeMaxScroll() {
-        int total = 0;
-        for (int i = 0; i < cats.size(); i++) {
-            total += CAT_ROW_H;
-            if (expanded[i]) for (Opt o : cats.get(i).opts()) if (o.isHeader()) total += SUB_ROW_H;
-        }
-        return Math.max(0, treeTop + total - viewBottom());
+        return Math.max(0, cats.size() * CAT_ROW_H - tTrackH());
     }
 
     // ---- UI construction ----
@@ -344,7 +350,7 @@ public class ChatBubbleConfigScreen extends Screen {
     // / 色板点击全部由注册表派生，杜绝手写清单漂移。
     // Fabric 无 ModConfigSpec：Ref 是字段的 getter/setter 对（Screen 的 mutable copies）。
     // 注册表引实例字段，故非 static；lambda 惰性求值，loadFromConfig 前只建引用。
-    private enum Kind { BOOL, INT, SLIDER, HEX, TEXT, PATTERN, ENUM_CYCLE, THEME_CYCLE, TIME_SEP, BG_IMAGE }
+    private enum Kind { BOOL, SLIDER, HEX, TEXT, PATTERN, ENUM_CYCLE, GLASS, THEME_CYCLE, TIME_SEP, BG_IMAGE }
 
     private record Ref<T>(java.util.function.Supplier<T> getter, java.util.function.Consumer<T> setter) {
         static Ref<Boolean> b(java.util.function.BooleanSupplier g, java.util.function.Consumer<Boolean> s) {
@@ -362,37 +368,34 @@ public class ChatBubbleConfigScreen extends Screen {
     }
 
     private record OptionDef(String key, Kind kind, Ref<?> ref,
-                             int min, int max, int maxLen, Supplier<String> previewColor) {
+                             int min, int max, Supplier<String> previewColor) {
         static OptionDef bool(String key, Ref<Boolean> r) {
-            return new OptionDef(key, Kind.BOOL, r, 0, 0, 0, null);
-        }
-        static OptionDef intBox(String key, Ref<Integer> r, int min, int max, int maxLen) {
-            return new OptionDef(key, Kind.INT, r, min, max, maxLen, null);
+            return new OptionDef(key, Kind.BOOL, r, 0, 0, null);
         }
         static OptionDef slider(String key, Ref<Integer> r, int min, int max) {
-            return new OptionDef(key, Kind.SLIDER, r, min, max, 0, null);
+            return new OptionDef(key, Kind.SLIDER, r, min, max, null);
         }
         static OptionDef hex(String key, Ref<String> r) {
-            return new OptionDef(key, Kind.HEX, r, 0, 0, 7, () -> r.getter().get());
+            return new OptionDef(key, Kind.HEX, r, 0, 0, () -> r.getter().get());
         }
         static OptionDef text(String key, Ref<String> r) {
-            return new OptionDef(key, Kind.TEXT, r, 0, 0, 0, null);
+            return new OptionDef(key, Kind.TEXT, r, 0, 0, null);
         }
         static OptionDef pattern(String key, Ref<List<String>> r) {
-            return new OptionDef(key, Kind.PATTERN, r, 0, 0, 0, null);
+            return new OptionDef(key, Kind.PATTERN, r, 0, 0, null);
         }
         static OptionDef enumCycle(String key, Ref<String> r) {
-            return new OptionDef(key, Kind.ENUM_CYCLE, r, 0, 0, 0, null);
+            return new OptionDef(key, Kind.ENUM_CYCLE, r, 0, 0, null);
         }
         static OptionDef themeCycle(String key, Ref<ChatBubbleTheme> r) {
-            return new OptionDef(key, Kind.THEME_CYCLE, r, 0, 0, 0, null);
+            return new OptionDef(key, Kind.THEME_CYCLE, r, 0, 0, null);
         }
         static OptionDef timeSep(String key, Ref<Integer> r) {
-            return new OptionDef(key, Kind.TIME_SEP, r, 0, 0, 0, null);
+            return new OptionDef(key, Kind.TIME_SEP, r, 0, 0, null);
         }
         /** Single-button row: "Browse…" when empty, "Clear" once a path is set. */
         static OptionDef bgImage(String key, Ref<String> r) {
-            return new OptionDef(key, Kind.BG_IMAGE, r, 0, 0, 0, null);
+            return new OptionDef(key, Kind.BG_IMAGE, r, 0, 0, null);
         }
     }
 
@@ -403,17 +406,21 @@ public class ChatBubbleConfigScreen extends Screen {
     private final List<SectionDef> CHAT_SECTIONS = List.of(
         SectionDef.of("e33chat.config.section.panel",
             OptionDef.themeCycle("e33chat.config.theme", new Ref<>(() -> theme, v -> theme = v)),
-            OptionDef.intBox("e33chat.config.ui_scale", Ref.i(() -> uiScale, v -> uiScale = v), 75, 200, 3),
-                OptionDef.intBox("e33chat.config.panel_width", Ref.i(() -> panelWidth, v -> panelWidth = v), 400, 1600, 4),
+            OptionDef.slider("e33chat.config.ui_scale", Ref.i(() -> uiScale, v -> uiScale = v), 75, 200),
+                OptionDef.slider("e33chat.config.panel_width", Ref.i(() -> panelWidth, v -> panelWidth = v), 400, 1600),
             OptionDef.bool("e33chat.config.panel_fullscreen", Ref.b(() -> panelFullscreen, v -> panelFullscreen = v)),
+            new OptionDef("e33chat.config.glass", Kind.GLASS, new Ref<>(() -> glassMode, v -> glassMode = v), 0, 0, null),
             OptionDef.bool("e33chat.config.blur_enabled", Ref.b(() -> blurEnabled, v -> blurEnabled = v)),
-            OptionDef.intBox("e33chat.config.panel_opacity", Ref.i(() -> panelOpacity, v -> panelOpacity = v), 0, 100, 3)),
+            OptionDef.slider("e33chat.config.blur_strength", Ref.i(() -> blurStrength, v -> blurStrength = v), 0, 300),
+            OptionDef.slider("e33chat.config.panel_opacity", Ref.i(() -> panelOpacity, v -> panelOpacity = v), 0, 100),
+            OptionDef.slider("e33chat.config.card_opacity", Ref.i(() -> cardOpacity, v -> cardOpacity = v), 70, 100)),
         SectionDef.of("e33chat.config.section.background",
             OptionDef.bgImage("e33chat.config.panel_bg_image", Ref.s(() -> panelBgImage, v -> panelBgImage = v)),
-            OptionDef.intBox("e33chat.config.panel_bg_opacity", Ref.i(() -> panelBgOpacity, v -> panelBgOpacity = v), 0, 100, 3)),
+            OptionDef.slider("e33chat.config.panel_bg_opacity", Ref.i(() -> panelBgOpacity, v -> panelBgOpacity = v), 0, 100),
+            OptionDef.slider("e33chat.config.panel_bg_brightness", Ref.i(() -> panelBgBrightness, v -> panelBgBrightness = v), 0, 100)),
         SectionDef.of("e33chat.config.section.bubble_font",
-            OptionDef.intBox("e33chat.config.bubble_size", Ref.i(() -> bubbleSize, v -> bubbleSize = v), 5, 14, 2),
-            OptionDef.intBox("e33chat.config.bubble_corner_radius", Ref.i(() -> bubbleCornerRadius, v -> bubbleCornerRadius = v), 0, 10, 2),
+            OptionDef.slider("e33chat.config.bubble_size", Ref.i(() -> bubbleSize, v -> bubbleSize = v), 5, 14),
+            OptionDef.slider("e33chat.config.bubble_corner_radius", Ref.i(() -> bubbleCornerRadius, v -> bubbleCornerRadius = v), 0, 10),
             OptionDef.hex("e33chat.config.own_bubble_color", Ref.s(() -> ownBubbleColor, v -> ownBubbleColor = v)),
             OptionDef.hex("e33chat.config.other_bubble_color", Ref.s(() -> otherBubbleColor, v -> otherBubbleColor = v)),
             OptionDef.hex("e33chat.config.own_text_color", Ref.s(() -> ownTextColor, v -> ownTextColor = v)),
@@ -424,9 +431,9 @@ public class ChatBubbleConfigScreen extends Screen {
             OptionDef.bool("e33chat.config.anti_spam", Ref.b(() -> antiSpam, v -> antiSpam = v)),
             OptionDef.bool("e33chat.config.receive_images", Ref.b(() -> receiveImages, v -> receiveImages = v)),
             OptionDef.bool("e33chat.config.color_codes", Ref.b(() -> colorCodes, v -> colorCodes = v)),
-            OptionDef.intBox("e33chat.config.avatar_size", Ref.i(() -> avatarSize, v -> avatarSize = v), 12, 32, 2),
+            OptionDef.slider("e33chat.config.avatar_size", Ref.i(() -> avatarSize, v -> avatarSize = v), 12, 32),
             OptionDef.bool("e33chat.config.hide_repeated_avatars", Ref.b(() -> hideRepeatedAvatars, v -> hideRepeatedAvatars = v)),
-            OptionDef.intBox("e33chat.config.message_gap", Ref.i(() -> messageGap, v -> messageGap = v), 0, 12, 2)),
+            OptionDef.slider("e33chat.config.message_gap", Ref.i(() -> messageGap, v -> messageGap = v), 0, 12)),
         SectionDef.of("e33chat.config.section.time",
             OptionDef.bool("e33chat.config.twelve_hour", Ref.b(() -> twelveHour, v -> twelveHour = v)),
             OptionDef.timeSep("e33chat.config.time_separator", Ref.i(() -> timeSeparatorMinutes, v -> timeSeparatorMinutes = v))),
@@ -441,8 +448,8 @@ public class ChatBubbleConfigScreen extends Screen {
         SectionDef.of("e33chat.config.section.icon",
             OptionDef.bool("e33chat.config.red_dot", Ref.b(() -> redDotEnabled, v -> redDotEnabled = v)),
             OptionDef.bool("e33chat.config.hide_chat_icon", Ref.b(() -> hideChatIcon, v -> hideChatIcon = v)),
-            OptionDef.intBox("e33chat.config.hud_icon_x", Ref.i(() -> hudIconX, v -> hudIconX = v), 0, 400, 3),
-            OptionDef.intBox("e33chat.config.hud_icon_y", Ref.i(() -> hudIconY, v -> hudIconY = v), 0, 400, 3))
+            OptionDef.slider("e33chat.config.hud_icon_x", Ref.i(() -> hudIconX, v -> hudIconX = v), 0, 400),
+            OptionDef.slider("e33chat.config.hud_icon_y", Ref.i(() -> hudIconY, v -> hudIconY = v), 0, 400))
     );
 
     private final List<SectionDef> NOTIFY_SECTIONS = List.of(
@@ -457,13 +464,13 @@ public class ChatBubbleConfigScreen extends Screen {
             OptionDef.bool("e33chat.config.system_banner_enabled", Ref.b(() -> systemBannerEnabled, v -> systemBannerEnabled = v)),
             OptionDef.bool("e33chat.config.sound_system", Ref.b(() -> soundSystem, v -> soundSystem = v))),
         SectionDef.of("e33chat.config.section.banner",
-            OptionDef.intBox("e33chat.config.mention_banner_duration", Ref.i(() -> mentionBannerDuration, v -> mentionBannerDuration = v), 2, 10, 2),
-            OptionDef.intBox("e33chat.config.banner_max_stack", Ref.i(() -> bannerMaxStack, v -> bannerMaxStack = v), 1, 5, 2),
-            OptionDef.intBox("e33chat.config.banner_corner_radius", Ref.i(() -> bannerCornerRadius, v -> bannerCornerRadius = v), 0, 10, 2),
-            OptionDef.intBox("e33chat.config.banner_opacity", Ref.i(() -> bannerOpacity, v -> bannerOpacity = v), 0, 100, 3),
+            OptionDef.slider("e33chat.config.mention_banner_duration", Ref.i(() -> mentionBannerDuration, v -> mentionBannerDuration = v), 2, 10),
+            OptionDef.slider("e33chat.config.banner_max_stack", Ref.i(() -> bannerMaxStack, v -> bannerMaxStack = v), 1, 5),
+            OptionDef.slider("e33chat.config.banner_corner_radius", Ref.i(() -> bannerCornerRadius, v -> bannerCornerRadius = v), 0, 10),
+            OptionDef.slider("e33chat.config.banner_opacity", Ref.i(() -> bannerOpacity, v -> bannerOpacity = v), 0, 100),
             // Fabric 输入范围 -500~500 与 Forge/Neo -1000~1000 不同——既有差异，红线不动
-            OptionDef.intBox("e33chat.config.banner_offset_x", Ref.i(() -> bannerOffsetX, v -> bannerOffsetX = v), -500, 500, 2),
-            OptionDef.intBox("e33chat.config.banner_offset_y", Ref.i(() -> bannerOffsetY, v -> bannerOffsetY = v), -500, 500, 2),
+            OptionDef.slider("e33chat.config.banner_offset_x", Ref.i(() -> bannerOffsetX, v -> bannerOffsetX = v), -500, 500),
+            OptionDef.slider("e33chat.config.banner_offset_y", Ref.i(() -> bannerOffsetY, v -> bannerOffsetY = v), -500, 500),
             OptionDef.enumCycle("e33chat.config.banner_anim_style", Ref.s(() -> bannerAnimStyle, v -> bannerAnimStyle = v))),
         SectionDef.of("e33chat.config.section.self",
             OptionDef.bool("e33chat.config.own_mention_notify", Ref.b(() -> ownMentionNotify, v -> ownMentionNotify = v)),
@@ -483,7 +490,7 @@ public class ChatBubbleConfigScreen extends Screen {
     private final List<SectionDef> ADVANCED_SECTIONS = List.of(
         SectionDef.of("e33chat.config.section.history",
             OptionDef.bool("e33chat.config.chat_history", Ref.b(() -> chatHistoryEnabled, v -> chatHistoryEnabled = v)),
-            OptionDef.intBox("e33chat.config.history_retention", Ref.i(() -> historyRetentionDays, v -> historyRetentionDays = v), 0, 365, 3),
+            OptionDef.slider("e33chat.config.history_retention", Ref.i(() -> historyRetentionDays, v -> historyRetentionDays = v), 0, 365),
             OptionDef.bool("e33chat.config.preserve_input", Ref.b(() -> preserveInput, v -> preserveInput = v)),
             OptionDef.bool("e33chat.config.close_chat_on_send", Ref.b(() -> closeChatOnSend, v -> closeChatOnSend = v))),
         SectionDef.of("e33chat.config.section.upload",
@@ -493,11 +500,20 @@ public class ChatBubbleConfigScreen extends Screen {
     );
 
     private final List<List<SectionDef>> CAT_SECTIONS = List.of(
-        CHAT_SECTIONS, SIDEBAR_SECTIONS, HUD_SECTIONS, NOTIFY_SECTIONS, ADVANCED_SECTIONS);
+        CHAT_SECTIONS.stream().filter(section -> !section.key().equals(BUBBLES)).toList(),
+        CHAT_SECTIONS.stream().filter(section -> section.key().equals(BUBBLES)).toList(),
+        SIDEBAR_SECTIONS, HUD_SECTIONS, NOTIFY_SECTIONS, ADVANCED_SECTIONS);
     private final String[] CAT_KEYS = {
-        "e33chat.config.cat.chat", "e33chat.config.cat.sidebar", "e33chat.config.cat.hud",
+        "e33chat.config.cat.chat", BUBBLES, "e33chat.config.cat.sidebar", "e33chat.config.cat.hud",
         "e33chat.config.cat.notify", "e33chat.config.cat.advanced",
     };
+
+    private final java.util.Map<String, OptionDef> notificationOptions = NOTIFY_SECTIONS.stream()
+            .flatMap(section -> section.opts().stream())
+            .collect(java.util.stream.Collectors.toUnmodifiableMap(OptionDef::key, option -> option));
+    private final int[] pageOffsets = new int[CAT_KEYS.length];
+
+    private boolean notifications() { return CAT_KEYS[selectedCat].equals(SETTINGS + "cat.notify"); }
 
     private void buildCats() {
         // 不缓存：屏蔽列表分区按当前名单动态生成行（删除/添加后 rebuild 重排），
@@ -505,45 +521,76 @@ public class ChatBubbleConfigScreen extends Screen {
         cats = new ArrayList<>();
         for (int i = 0; i < CAT_KEYS.length; i++) {
             List<Opt> opts = new ArrayList<>();
-            for (SectionDef s : CAT_SECTIONS.get(i)) {
-                opts.add(Opt.header(s.key()));
-                for (OptionDef d : s.opts()) opts.add(optOf(d));
+            var sections = CAT_SECTIONS.get(i);
+            if (CAT_KEYS[i].equals(SETTINGS + "cat.notify")) {
+                for (String key : SettingsPages.NOTIFICATIONS.get(notificationPage)) {
+                    opts.add(optOf(notificationOptions.get(SETTINGS + key)));
+                }
+            } else if (CAT_KEYS[i].equals(SETTINGS + "cat.hud")) {
+                var icon = sections.get(0).opts();
+                opts.add(optOf(icon.get(1)));
+                if (!hideChatIcon) {
+                    opts.add(optOf(icon.get(0)));
+                    opts.add(optOf(icon.get(2)));
+                    opts.add(optOf(icon.get(3)));
+                }
+            } else {
+                for (SectionDef section : sections) {
+                    if (!CAT_KEYS[i].equals(BUBBLES) && !CAT_KEYS[i].equals(SETTINGS + "cat.advanced"))
+                        opts.add(Opt.header(section.key()));
+                    for (OptionDef d : section.opts()) opts.add(optOf(d));
+                }
             }
             if (CAT_KEYS[i].equals("e33chat.config.cat.sidebar")) buildBlockedRows(opts);
             cats.add(new Cat(CAT_KEYS[i], opts));
         }
     }
 
-    // 屏蔽列表：动态行数，注册表外（每行 [编辑框][✕]，下方 [添加玩家]）
+
     private void buildBlockedRows(List<Opt> chat) {
-        chat.add(Opt.header("e33chat.config.section.blocked"));
+        chat.add(Opt.header(SETTINGS + "section.blocked"));
+        chat.add(Opt.multi(SETTINGS + "blocked_add", y -> {
+            playerInput = new GlassField(this::c, textRenderer, inputX, y, inputWidth - 22, 20, Text.translatable(SETTINGS + "blocked_players")).hint(Text.translatable(SETTINGS + "player_name").getString());
+            playerInput.setMaxLength(32);
+            playerInput.setText(playerDraft);
+            addPlayer = new GlassButton(this::c, Text.literal("+"), b -> insertPlayer(), inputX + inputWidth - 20, y, 20, 20);
+            addPlayer.active = canInsertPlayer();
+            playerInput.setChangedListener(value -> {
+                playerDraft = value;
+                addPlayer.active = canInsertPlayer();
+            });
+            return List.of(playerInput, addPlayer);
+        }, 1));
         for (int i = 0; i < blockedPlayers.size(); i++) {
             int idx = i;
-            chat.add(Opt.multi("e33chat.config.blocked_players", y -> {
-                TextFieldWidget box = new GlassField(this::c, textRenderer, inputX, y, inputWidth - UiTokens.MARGIN, 20, Text.literal(""));
-                box.setText(blockedPlayers.get(idx));
+            chat.add(Opt.multi(SETTINGS + "blocked_players", y -> {
+                TextFieldWidget box = new GlassField(this::c, textRenderer, inputX, y, inputWidth - 22, 20, Text.translatable(SETTINGS + "blocked_players"));
                 box.setMaxLength(32);
-                box.setChangedListener(s -> {
-                    if (idx < blockedPlayers.size() && !s.equals(blockedPlayers.get(idx))) {
-                        blockedPlayers.set(idx, s.trim());
-                        ChatMessageStore.purgeBlocked(blockedPlayers);
-                    }
+                box.setText(blockedPlayers.get(idx));
+                box.setChangedListener(value -> {
+                    blockedPlayers.set(idx, value.trim());
+                    addPlayer.active = canInsertPlayer();
                 });
-                ButtonWidget rm = new GlassButton(this::c, Text.literal("✕"), b -> {
+                var remove = new GlassButton(this::c, Text.literal("\u2715"), b -> {
                     blockedPlayers.remove(idx);
-                    ChatMessageStore.purgeBlocked(blockedPlayers);
                     rebuild();
-                }, inputX + inputWidth - UiFeedback.MENU_ROW - UiTokens.XS, y, UiFeedback.MENU_ROW, UiFeedback.MENU_ROW);
-                return List.of(box, rm);
+                }, inputX + inputWidth - 20, y, 20, 20);
+                return List.of(box, remove);
             }, 1));
         }
-        chat.add(Opt.multi("e33chat.config.blocked_add", y -> {
-            ButtonWidget add = new GlassButton(this::c, Text.translatable("e33chat.config.blocked_add"), b -> {
-                blockedPlayers.add("");
-                rebuild();
-            }, inputX, y, 72, 20);
-            return List.of(add);
-        }, 1));
+    }
+
+    private boolean canInsertPlayer() {
+        String name = playerDraft.trim();
+        return !name.isEmpty() && blockedPlayers.stream().noneMatch(name::equalsIgnoreCase);
+    }
+
+    private void insertPlayer() {
+        if (!canInsertPlayer()) return;
+        blockedPlayers.add(0, playerDraft.trim());
+        playerDraft = "";
+        rebuild();
+        setFocused(playerInput);
     }
 
     @SuppressWarnings("unchecked")
@@ -551,27 +598,19 @@ public class ChatBubbleConfigScreen extends Screen {
         return switch (d.kind()) {
             case BOOL -> {
                 Ref<Boolean> r = (Ref<Boolean>) d.ref();
-                yield new Opt(d.key(), y -> mkBoolButton(y, r.getter()::get, r.setter()), d.previewColor(), d.ref());
-            }
-            case INT -> {
-                Ref<Integer> r = (Ref<Integer>) d.ref();
-                yield new Opt(d.key(), y -> mkIntBox(y, "e33chat.config.ui_scale".equals(d.key()), String.valueOf(r.getter().get()), d.min(), d.max(), d.maxLen(), r.setter()::accept),
-                    d.previewColor(), d.ref());
+                yield new Opt(d.key(), y -> mkBoolButton(y, d.key(), r.getter()::get, r.setter()), d.previewColor(), d.ref());
             }
             case SLIDER -> {
                 Ref<Integer> r = (Ref<Integer>) d.ref();
-                yield new Opt(d.key(), y -> mkIntSlider(y, r.getter()::get, r.setter()::accept, d.min(), d.max()), d.previewColor(), d.ref());
+                yield new Opt(d.key(), y -> mkIntSlider(y, d.key(), r.getter()::get, r.setter()::accept, d.min(), d.max()), d.previewColor(), d.ref());
             }
-            case HEX -> {
-                Ref<String> r = (Ref<String>) d.ref();
-                yield new Opt(d.key(), y -> mkHexBox(y, r.getter().get(), r.setter()), d.previewColor(), d.ref());
-            }
+            case HEX -> new Opt(d.key(), y -> colorButton(d, y), d.previewColor(), d.ref());
             case TEXT -> {
                 Ref<String> r = (Ref<String>) d.ref();
                 yield new Opt(d.key(), y -> {
-                    TextFieldWidget box = new GlassField(this::c, textRenderer, inputX, y, inputWidth, 20, Text.literal(""));
-                    box.setText(r.getter().get());
+                    TextFieldWidget box = new GlassField(this::c, textRenderer, inputX, y, inputWidth, 20, Text.translatable(SETTINGS + "upload_url")).hint(Text.translatable(SETTINGS + "default_host").getString());
                     box.setMaxLength(512);
+                    box.setText(r.getter().get());
                     box.setChangedListener(r.setter()::accept);
                     return box;
                 }, d.previewColor(), d.ref());
@@ -584,6 +623,11 @@ public class ChatBubbleConfigScreen extends Screen {
                 Ref<String> r = (Ref<String>) d.ref();
                 yield new Opt(d.key(), y -> mkStyleButton(y, r.getter(), r.setter()), d.previewColor(), d.ref());
             }
+            case GLASS -> new Opt(d.key(), y -> new GlassButton(this::c, Text.translatable(glassMode.key()), button -> {
+                var next = glassMode.next();
+                glassMode = next;
+                button.setMessage(Text.translatable(next.key()));
+            }, inputX, y, inputWidth, 20), null, d.ref());
             case THEME_CYCLE -> new Opt(d.key(), null, this::themeButtons, 1, d.previewColor(), d.ref());
             case TIME_SEP -> new Opt(d.key(), this::mkTimeSepButton, d.previewColor(), d.ref());
             case BG_IMAGE -> new Opt(d.key(), null, y -> mkBgImageWidgets(y, (Ref<String>) d.ref()),
@@ -614,20 +658,34 @@ public class ChatBubbleConfigScreen extends Screen {
             com.niuqu.e33chat.render.HudVisibility.push();
             hudHidden = true;
         }
+        playerInput = null;
+        addPlayer = null;
         buildCats();
         scrollWidgets.clear();
+
 
         layout = ConfigLayout.centered(width, height);
         treeX = layout.treeLeft();
         treeTop = layout.treeTop();
-        treeWidth = layout.treeWidth();
-        rowHeight = layout.rowHeight();
+        treeWidth = layout.treeWidth() - (calcTreeMaxScroll() > 0 ? SCROLLBAR_W + UiTokens.XS : 0);
         inputWidth = layout.inputWidth();
-        dividerX = treeX + treeWidth + UiTokens.SECTION;
-        optLabelX = dividerX + UiTokens.SECTION;
-        previewX = layout.previewX();
-        inputX = previewX - UiTokens.COMPACT - inputWidth;
+        dividerX = layout.navRight() + ConfigLayout.FRAME_GAP / 2;
+        optLabelX = layout.contentLeft() + ConfigLayout.PAD;
+        inputWidth = Math.min(inputWidth, optAreaW() - UiTokens.SM);
+        inputX = optLabelX + optAreaW() - inputWidth - UiTokens.XS;
         widgetCounts.clear();
+        notificationTabs.clear();
+        if (notifications()) {
+            int count = SettingsPages.TABS.size();
+            for (int i = 0; i < count; i++) {
+                int tab = i;
+                int x = optLabelX + (optAreaW()+UiTokens.XS) * i / count;
+                int end = optLabelX + (optAreaW()+UiTokens.XS) * (i + 1) / count;
+                GlassButton button = new GlassButton(this::c, Text.translatable(SETTINGS + "tab." + SettingsPages.TABS.get(i)),
+                    b -> selectNotifications(tab), x, treeTop, end-x-UiTokens.XS, 20).selected(i == notificationPage);
+                notificationTabs.add(button);
+            }
+        }
 
         rightPane.setOffset(MathHelper.clamp(rightPane.offset(), 0, calcMaxScroll()));
         treePane.setOffset(MathHelper.clamp(treePane.offset(), 0, calcTreeMaxScroll()));
@@ -635,61 +693,49 @@ public class ChatBubbleConfigScreen extends Screen {
         int y = viewTop() - rightPane.offset();
         for (Opt opt : visibleOpts()) {
             if (opt.isHeader()) { y += HEADER_H; continue; }
-            int cy = y + layout.controlOffset();
+            int cy = y + controlOffset();
             List<ClickableWidget> widgets = opt.multiFactory() == null
                 ? List.of(opt.factory().create(cy)) : opt.multiFactory().create(cy);
             widgetCounts.add(widgets.size());
             for (ClickableWidget w : widgets) {
-                w.visible = cy >= viewTop() && cy + 20 <= viewBottom();
+                w.visible = cy < viewBottom() && cy + w.getHeight() > viewTop();
+                if (!w.visible && getFocused() == w) setFocused(null);
                 scrollWidgets.add(addDrawableChild(w));
             }
-            y += rowHeight * opt.rows();
+            y += rowHeight() * opt.rows();
         }
 
-        doneBtn = addDrawableChild(new GlassButton(this::c, ScreenTexts.DONE, btn -> doClose(), width / 2 - 100, layout.bottom() - UiTokens.LG - 20, 200, 20));
-        exitBtn = addDrawableChild(new GlassButton(this::c, Text.translatable("e33chat.config.exit"), btn -> doExit(), width / 2 - 100 - UiTokens.SM, layout.bottom() - UiTokens.LG - 20, 100, 20));
-        saveBtn = addDrawableChild(new GlassButton(this::c, Text.translatable("e33chat.config.save"), btn -> doClose(), width / 2 + UiTokens.SM, layout.bottom() - UiTokens.LG - 20, 100, 20));
+        doneBtn = addDrawableChild(new GlassButton(this::c, ScreenTexts.DONE, btn -> doClose(), width / 2 - layout.footerHalf(), layout.footerY(), 2 * layout.footerHalf(), 20));
+        exitBtn = addDrawableChild(new GlassButton(this::c, Text.translatable("e33chat.config.exit"), btn -> doExit(), width / 2 - layout.footerHalf() - UiTokens.SM, layout.footerY(), layout.footerHalf(), 20));
+        saveBtn = addDrawableChild(new GlassButton(this::c, Text.translatable("e33chat.config.save"), btn -> doClose(), width / 2 + UiTokens.SM, layout.footerY(), layout.footerHalf(), 20));
+    }
+
+    private void selectNotifications(int tab) {
+        if (tab == notificationPage) return;
+        notificationOffsets[notificationPage] = rightPane.offset();
+        notificationPage = tab;
+        rightPane.setOffset(notificationOffsets[tab]);
+        rebuild();
     }
 
     private void switchCategory(int idx) {
-        boolean same = idx == selectedCat && selectedSub == -1;
+        if (idx == selectedCat) return;
+        pageOffsets[selectedCat] = rightPane.offset();
         selectedCat = idx;
-        selectedSub = -1;
-        expanded[idx] = true;
-        if (!same) rebuild();
-    }
-
-    private void selectSub(int catIdx, int sub) {
-        boolean same = catIdx == selectedCat && sub == selectedSub;
-        selectedCat = catIdx;
-        selectedSub = sub;
-        expanded[catIdx] = true;
-        if (!same) rebuild();
+        rightPane.setOffset(pageOffsets[selectedCat]);
+        rebuild();
+        int top = selectedCat * CAT_ROW_H;
+        treePane.setOffset(Math.max(top + CAT_ROW_H - tTrackH(), Math.min(top, treePane.offset())));
     }
 
     private void rebuild() {
-        rightPane.setOffset(0);
         setFocused(null);
         clearChildren();
         init();
     }
 
     private List<Opt> visibleOpts() {
-        List<Opt> all = cats.get(selectedCat).opts();
-        if (selectedSub < 0) return all;
-        List<Opt> out = new ArrayList<>();
-        int seen = 0;
-        boolean in = false;
-        for (Opt o : all) {
-            if (o.isHeader()) {
-                if (seen == selectedSub) { in = true; seen++; continue; }
-                if (in) break;
-                seen++;
-                continue;
-            }
-            if (in) out.add(o);
-        }
-        return out;
+        return cats.get(selectedCat).opts();
     }
 
     // ---- widget factories ----
@@ -698,8 +744,8 @@ public class ChatBubbleConfigScreen extends Screen {
         List<ClickableWidget> buttons = new java.util.ArrayList<>();
         var presets = ChatBubbleTheme.values();
         for (var preset : presets) {
-            int x = inputX + preset.ordinal() * inputWidth / presets.length;
-            int end = inputX + (preset.ordinal()+1) * inputWidth / presets.length;
+            int x = inputX + preset.ordinal() * (inputWidth+UiTokens.XS) / presets.length;
+            int end = inputX + (preset.ordinal()+1) * (inputWidth+UiTokens.XS) / presets.length;
             var label = Text.translatable("e33chat.theme." + preset.name().toLowerCase(java.util.Locale.ROOT));
             buttons.add(new GlassButton(this::c, label, button -> theme = preset, x, y, end-x-UiTokens.XS, 20).swatch(preset));
         }
@@ -719,38 +765,45 @@ public class ChatBubbleConfigScreen extends Screen {
         , inputX, y, inputWidth, 20);
     }
 
-    // 色板点击写入 hex 字段（注册表行的 Ref 均为字符串）
-    @SuppressWarnings("unchecked")
-    private static void setHexValue(Ref<?> ref, String hex) {
-        ((Ref<String>) ref).setter().accept(hex);
-    }
 
-    private ButtonWidget mkBoolButton(int y, java.util.function.BooleanSupplier getter, java.util.function.Consumer<Boolean> setter) {
-        boolean v = getter.getAsBoolean();
+    private ButtonWidget mkBoolButton(int y, String key, java.util.function.BooleanSupplier getter, java.util.function.Consumer<Boolean> setter) {
+        boolean invert = key.equals(SETTINGS + "hide_chat_icon");
+        boolean v = invert != getter.getAsBoolean();
         return new GlassButton(this::c,
             v ? ScreenTexts.ON : ScreenTexts.OFF,
             btn -> {
                 boolean nv = !getter.getAsBoolean();
                 setter.accept(nv);
+                if (invert) { rebuild(); return; }
                 btn.setMessage(nv ? ScreenTexts.ON : ScreenTexts.OFF);
             }
         , inputX + inputWidth - UiTokens.SWITCH_W, y, UiTokens.SWITCH_W, 20);
     }
 
-    private SliderWidget mkIntSlider(int y, java.util.function.IntSupplier getter, java.util.function.IntConsumer setter, int min, int max) {
-        return new IntSlider(inputX, y, inputWidth, 20, getter, setter, min, max);
+    private SliderWidget mkIntSlider(int y, String key, java.util.function.IntSupplier getter, java.util.function.IntConsumer setter, int min, int max) {
+        return new IntSlider(inputX, y, inputWidth, 20, key, getter, setter, min, max);
+    }
+
+    private static String sliderLabel(String key, int value) {
+        if (key.equals(SETTINGS + "history_retention") && value == 0)
+            return Text.translatable(SETTINGS + "forever").getString();
+        if (key.equals(SETTINGS + "mention_banner_duration")) return value + " s";
+        if (key.startsWith(SETTINGS + "hud_icon_")) return value + " px";
+        return ConfigLayout.display(key, value);
     }
 
     private class IntSlider extends SliderWidget {
         private final java.util.function.IntSupplier getter;
         private final java.util.function.IntConsumer setter;
+        private final String key;
         private final int min, max;
 
-        IntSlider(int x, int y, int w, int h, java.util.function.IntSupplier getter, java.util.function.IntConsumer setter, int min, int max) {
-            super(x, y, w, h, Text.literal(String.valueOf(getter.getAsInt())),
+        IntSlider(int x, int y, int w, int h, String key, java.util.function.IntSupplier getter, java.util.function.IntConsumer setter, int min, int max) {
+            super(x, y, w, h, Text.literal(sliderLabel(key, getter.getAsInt())),
                 (getter.getAsInt() - min) / (double) (max - min));
             this.getter = getter;
             this.setter = setter;
+            this.key = key;
             this.min = min;
             this.max = max;
         }
@@ -763,10 +816,27 @@ public class ChatBubbleConfigScreen extends Screen {
             float level = feedback.level(this, UiFeedback.Family.FIELD, isHovered(), isFocused());
             RoundRectRenderer.control(g, x, y, x+w, y+20, UiFeedback.Family.FIELD.radius, colors.field(level));
             UiLabel.centered(g, getMessage().getString(), x+w/2, y+UiTokens.MD, w-UiTokens.LG, colors.textPrimary());
-            RoundRectRenderer.fill(g, x+UiTokens.SM, y+14, x+w-UiTokens.SM, y+17, 1.5f, colors.textMuted());
-            RoundRectRenderer.fill(g, x+UiTokens.SM, y+14, thumb, y+17, 1.5f, ACCENT);
+            RoundRectRenderer.fill(g, x+UiTokens.SM, y+14, x+w-UiTokens.SM, y+17, 1.5f, colors.sliderTrack());
+            RoundRectRenderer.fill(g, x+UiTokens.SM, y+14, thumb, y+17, 1.5f, colors.focusRing());
             int r = 3 + Math.round(level);
-            RoundRectRenderer.control(g, thumb-r, y+15-r, thumb+r, y+15+r, r, ACCENT);
+            RoundRectRenderer.control(g, thumb-r, y+15-r, thumb+r, y+15+r, r, colors.focusRing());
+        }
+
+        @Override
+        public boolean keyPressed(int code, int scan, int mods) {
+            if (!visible || !active) return false;
+            int step = (mods & 1) == 0 ? 1 : 10;
+            if (code != 263 && code != 262 && code != 268 && code != 269) return super.keyPressed(code, scan, mods);
+            int next = switch (code) {
+                case 263 -> getter.getAsInt() - step;
+                case 262 -> getter.getAsInt() + step;
+                case 268 -> min;
+                default -> max;
+            };
+            value = (Math.max(min, Math.min(max, next)) - min) / (double)(max-min);
+            applyValue();
+            updateMessage();
+            return true;
         }
 
         @Override
@@ -776,7 +846,7 @@ public class ChatBubbleConfigScreen extends Screen {
 
         @Override
         protected void updateMessage() {
-            setMessage(Text.literal(String.valueOf(getter.getAsInt())));
+            setMessage(Text.literal(sliderLabel(key, getter.getAsInt())));
         }
     }
 
@@ -816,14 +886,14 @@ public class ChatBubbleConfigScreen extends Screen {
             out.add(new GlassButton(this::c, Text.translatable("e33chat.config.panel_bg_browse"), b ->
                 com.niuqu.e33chat.compat.NativeFileDialog.pickImage(f -> {
                     if (f == null || !f.isFile()) return;
-                    ref.setter().accept(f.getAbsolutePath());
-                    client.setScreen(new com.niuqu.e33chat.ui.PanelCropScreen(this));
+                    ref.setter().accept(new ClientAssets(client.runDirectory.toPath()).wallpaper(f.getAbsolutePath()));
+                    client.setScreen(new com.niuqu.e33chat.ui.PanelCropScreen(this, panelBgImage, panelBgCrop, panelWidth, panelFullscreen, v -> panelBgCrop = v));
                 }), inputX, y, inputWidth, 20));
             return out;
         }
         int half = (inputWidth - UiTokens.SM) / 2;
         out.add(new GlassButton(this::c, Text.translatable("e33chat.config.panel_bg_adjust"), b ->
-            client.setScreen(new com.niuqu.e33chat.ui.PanelCropScreen(this)), inputX, y, half, 20));
+            client.setScreen(new com.niuqu.e33chat.ui.PanelCropScreen(this, panelBgImage, panelBgCrop, panelWidth, panelFullscreen, v -> panelBgCrop = v)), inputX, y, half, 20));
         out.add(new GlassButton(this::c, Text.translatable("e33chat.config.panel_bg_clear"), b -> {
             ref.setter().accept("");
             // Framing belongs to the picture; dropping the picture drops it too.
@@ -833,40 +903,40 @@ public class ChatBubbleConfigScreen extends Screen {
         return out;
     }
 
-    private TextFieldWidget mkHexBox(int y, String initial, java.util.function.Consumer<String> onChange) {
-        TextFieldWidget box = new GlassField(this::c, textRenderer, inputX, y, inputWidth, 20, Text.literal(""));
-        box.setText(initial);
-        box.setMaxLength(7);
-        box.setChangedListener(s -> {
-            if (!s.matches("#?[0-9a-fA-F]{0,6}")) return;
-            if (s.length() == 6 && !s.startsWith("#")) {
-                box.setText("#" + s);
-                onChange.accept("#" + s);
-            } else if (s.length() == 7) {
-                onChange.accept(s);
-            }
-        });
-        return box;
+    private record BubbleSample(int own, int other, int ownText, int otherText) {}
+
+    private BubbleSample bubbleSample() {
+        int other = ChatBubbleConfig.parseHexColor(otherBubbleColor, 0xFF4A4A4A);
+        int own = ChatBubbleConfig.parseHexColor(ownBubbleColor, ChatBubbleTheme.ACCENT);
+        int otherT = ChatBubbleConfig.parseHexColor(otherTextColor, 0xFFFFFFFF);
+        int ownT = ChatBubbleConfig.parseHexColor(ownTextColor, 0xFFFFFFFF);
+        other = theme.incomingBubble(other);
+        otherT = ChatBubbleTheme.readable(otherT, other);
+        own = c().outgoing(own);
+        ownT = ChatBubbleTheme.readable(ownT, own);
+        return new BubbleSample(own, other, ownT, otherT);
     }
 
-    private TextFieldWidget mkIntBox(int y, boolean zoom, String initial, int min, int max, int maxLen, java.util.function.IntConsumer onChange) {
-        TextFieldWidget box = new GlassField(this::c, textRenderer, inputX, y, inputWidth, 20, Text.literal(""));
-        box.setText(zoom ? UiViewport.multiplier(Integer.parseInt(initial)) : initial);
-        box.setMaxLength(zoom ? 5 : maxLen);
-        box.setChangedListener(s -> {
-            if (!zoom && !s.matches("\\d*")) return;
-            try {
-                int v = zoom ? UiViewport.percent(s) : Integer.parseInt(s);
-                if (v >= min && v <= max) onChange.accept(v);
-            } catch (NumberFormatException ignored) {}
-        });
-        return box;
+    @SuppressWarnings("unchecked")
+    private GlassButton colorButton(OptionDef option, int y) {
+        int w = Math.min(48, inputWidth);
+        java.util.function.IntSupplier color = () -> switch (option.key()) {
+            case "e33chat.config.own_bubble_color" -> bubbleSample().own();
+            case "e33chat.config.other_bubble_color" -> bubbleSample().other();
+            case "e33chat.config.own_text_color" -> bubbleSample().ownText();
+            case "e33chat.config.other_text_color" -> bubbleSample().otherText();
+            default -> ChatBubbleConfig.parseHexColor(option.previewColor().get(), 0xff000000);
+        };
+        var label = Text.translatable(option.key());
+        return new GlassButton(this::c, label, button -> {
+            picker = new ColorPicker(label.getString(), color.getAsInt(), ((Ref<String>) option.ref()).setter());
+        }, inputX + inputWidth - w, y, w, 20).color(color);
     }
 
     private TextFieldWidget mkPatternBox(int y, List<String> initial, java.util.function.Consumer<List<String>> onChange) {
-        TextFieldWidget box = new GlassField(this::c, textRenderer, inputX, y, inputWidth, 20, Text.literal(""));
-        box.setText(String.join(", ", initial));
+        TextFieldWidget box = new GlassField(this::c, textRenderer, inputX, y, inputWidth, 20, Text.translatable(SETTINGS + "sidebar_hide_patterns")).hint("Bot*, NPC*");
         box.setMaxLength(200);
+        box.setText(String.join(", ", initial));
         box.setChangedListener(s -> {
             List<String> parts = new ArrayList<>();
             for (String part : s.split(",")) {
@@ -882,97 +952,102 @@ public class ChatBubbleConfigScreen extends Screen {
 
     @Override
     public void render(DrawContext g, int mouseX, int mouseY, float partialTick) {
+        var glassBefore = glassMode.enter();
         var previous = viewport.enter();
         g.getMatrices().push();
         try {
             g.getMatrices().scale(viewport.poseScale(), viewport.poseScale(), 1f);
+            if (GlassMode.current() != GlassMode.DEFAULT && blurEnabled) {
+                g.draw();
+                com.niuqu.e33chat.render.BlurRenderer.blurPanel(width, height, blurStrength);
+            }
             renderInterface(g, viewport.pointer(mouseX), viewport.pointer(mouseY), partialTick);
         } finally {
             g.getMatrices().pop();
             UiViewport.restore(previous);
+            GlassMode.restore(glassBefore);
         }
     }
 
     private UiViewport viewport;
 
     private void renderInterface(DrawContext g, int mouseX, int mouseY, float partialTick) {
+        int pointerX = mouseX, pointerYRaw = mouseY;
+        if (picker != null) mouseX = mouseY = -1000;
         tickAnims();
         feedback.frame(net.minecraft.util.Util.getMeasuringTimeMs(), com.niuqu.e33chat.ChatBubbleClientSetup.config().animationEnabled());
         var colors = c();
         int right = layout.right(), top = layout.top();
-        RoundRectRenderer.floatingPanel(g, layout.left(), top, layout.width(), layout.height(), colors.popupBg(), 1f);
-        RoundRectRenderer.fill(g, treeX-UiTokens.TIGHT, treeTop-UiTokens.TIGHT, dividerX, viewBottom()+UiTokens.XS, UiTokens.SURFACE_RADIUS, colors.sidebarBg());
-        RoundRectRenderer.fill(g, dividerX+UiTokens.TIGHT, treeTop-UiTokens.TIGHT, right-UiTokens.SM, viewBottom()+UiTokens.XS, UiTokens.SURFACE_RADIUS, colors.panelBg());
+        RoundRectRenderer.floatingPanel(g, layout.left(), top, layout.width(), layout.height(), colors.configBg(), GlassMode.current().chrome, UiTokens.SURFACE_RADIUS + ConfigLayout.FRAME_GAP);
+        RoundRectRenderer.fill(g, layout.panelLeft(), layout.panelTop(), layout.navRight(), layout.panelBottom(), UiTokens.SURFACE_RADIUS, GlassMode.current().surface(colors.sidebarBg()));
+        RoundRectRenderer.fill(g, layout.contentLeft(), layout.panelTop(), layout.panelRight(), layout.panelBottom(), UiTokens.SURFACE_RADIUS, GlassMode.current().content(colors.panelBg()));
         int changed = changeCount();
-        UiLabel.draw(g, title.getString(), Style.HEADING, treeX+UiTokens.TIGHT, top+14,
+        UiLabel.draw(g, title.getString(), Style.HEADING, treeX+UiTokens.TIGHT, layout.titleY(),
             changed == 0 ? layout.width()-UiTokens.MARGIN : layout.width()-122, colors.configTitle(), false);
         if (changed > 0)
             UiLabel.draw(g, Text.translatable("e33chat.config.changed", changed).getString(), Style.META,
-                right-UiTokens.XL, top+14, 92, colors.textSecondary(), true);
+                right-UiTokens.XL, layout.titleY(), 92, colors.textSecondary(), true);
 
         RoundRectRenderer.clip(g, treeX, treeTop, dividerX, viewBottom());
+        String tooltipKey = null;
         int ly = treeTop - treePane.offset();
         for (int i = 0; i < cats.size(); i++) {
-            drawTreeRow(g, cats.get(i).key(), ly, i, -1, mouseX, mouseY);
+            if (drawTreeRow(g, cats.get(i).key(), ly, i, mouseX, mouseY)) tooltipKey = cats.get(i).key();
             ly += CAT_ROW_H;
-            if (!expanded[i]) continue;
-            int sub = 0;
-            for (Opt o : cats.get(i).opts()) {
-                if (!o.isHeader()) continue;
-                drawTreeRow(g, o.key(), ly, i, sub++, mouseX, mouseY);
-                ly += SUB_ROW_H;
-            }
+
         }
         g.disableScissor();
         drawBar(g, tTrackX(), treeTop, viewBottom(), tTotalH(), treePane.offset(), calcTreeMaxScroll(), mouseX, mouseY, treePane.dragging());
         if (showPreview()) drawBubblePreview(g);
+        for (var tab : notificationTabs) tab.render(g, mouseX, mouseY, partialTick);
 
-        String tooltipKey = null;
-        RoundRectRenderer.clip(g, optLabelX-UiTokens.SM, viewTop(), rTrackX(), viewBottom());
+        RoundRectRenderer.clip(g, optLabelX, viewTop(), rTrackX(), viewBottom());
         int y = viewTop() - rightPane.offset();
         for (Opt opt : visibleOpts()) {
-            int h = opt.isHeader() ? HEADER_H : rowHeight * opt.rows();
+            int h = opt.isHeader() ? HEADER_H : rowHeight() * opt.rows();
             if (y >= viewBottom()) break;
             if (y+h <= viewTop()) { y += h; continue; }
-            String label = Text.translatable(opt.key()).getString();
+            String labelKey = opt.key().equals(SETTINGS + "hide_chat_icon") ? SETTINGS + "show_chat_icon" : opt.key();
+            String label = Text.translatable(labelKey).getString();
             if (opt.isHeader()) {
-                RoundRectRenderer.fill(g, optLabelX, y+11, optLabelX+UiTokens.TIGHT, y+21, 1.5f, ACCENT);
-                UiLabel.draw(g, label, Style.HEADING, optLabelX+UiTokens.LG, y+UiTokens.FRAME, optAreaW(), colors.textPrimary(), false);
+                RoundRectRenderer.fill(g, optLabelX, y+11, optLabelX+UiTokens.TIGHT, y+21, 1.5f, c().configSection());
+                UiLabel.draw(g, label, Style.HEADING, optLabelX+UiTokens.LG, y+UiTokens.FRAME, optAreaW() - UiTokens.LG, colors.textPrimary(), false);
                 y += h;
                 continue;
             }
-            boolean hover = mouseX >= optLabelX-UiTokens.SM && mouseX < rTrackX()-UiTokens.XS && mouseY >= viewTop()
-                && mouseY < viewBottom() && mouseY >= y && mouseY < y+h-UiTokens.XS;
-            RoundRectRenderer.fill(g, optLabelX-UiTokens.SM, y, rTrackX()-UiTokens.XS, y+h-UiTokens.XS, UiFeedback.Family.ROW.radius,
-                colors.row(feedback.level(opt.key(), UiFeedback.Family.ROW, hover, false)));
+            boolean hover = mouseX >= optLabelX && mouseX < optLabelX+optAreaW() && mouseY >= viewTop()
+                && mouseY < viewBottom() && mouseY >= y && mouseY < y+h;
+            RoundRectRenderer.fill(g, optLabelX, y, optLabelX+optAreaW(), y+h, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, ConfigLayout.PAD),
+                GlassMode.current().content(colors.row(feedback.level(opt.key(), UiFeedback.Family.ROW, hover, false))));
             int labelEnd = layout.stacked() ? rTrackX()-UiTokens.MD : inputX-UiTokens.COMPACT;
-            int labelY = y + (layout.stacked() ? 9 : opt.previewColor() == null ? 15 : 9);
-            UiLabel.draw(g, label, Style.LABEL, optLabelX, labelY, labelEnd-optLabelX, colors.configLabel(), false);
-            if (hover && mouseX < labelEnd && mouseY < labelY+UiTokens.LG) tooltipKey = opt.key() + ".desc";
-            if (opt.previewColor() != null) {
-                drawPreview(g, y + layout.controlOffset()+UiTokens.TIGHT, opt.previewColor().get());
-                for (int i = 0; i < PALETTE.length; i++) {
-                    int bx = paletteX() + i*UiTokens.SECTION, by = y + layout.paletteOffset();
-                    boolean overChip = hover && mouseX >= bx && mouseX < bx + UiTokens.LG
-                        && mouseY >= by && mouseY < by + UiTokens.LG;
-                    boolean chosen = PALETTE[i].equalsIgnoreCase(opt.previewColor().get());
-                    float chip = feedback.level(opt.key() + ":palette:" + i, UiFeedback.Family.ACTION, overChip, chosen);
-                    int outline = UiFeedback.tint(chosen ? ACCENT : colors.textMuted(), colors.textPrimary(), chip * .8f);
-                    RoundRectRenderer.control(g, bx, by, bx+UiTokens.LG, by+UiTokens.LG, UiTokens.TIGHT, outline);
-                    RoundRectRenderer.fill(g, bx+1, by+1, bx+UiTokens.LG-1, by+UiTokens.LG-1, 2,
-                        ChatBubbleConfig.parseHexColor(PALETTE[i], 0xFF000000));
-                }
-            }
+            int labelY = y + (layout.stacked() ? 9 : rowHeight()/2);
+            UiLabel.draw(g, label, Style.LABEL, optLabelX+UiTokens.XS, labelY, labelEnd-optLabelX-UiTokens.XS, colors.configLabel(), false);
+            if (hover && mouseX >= optLabelX && mouseX < Math.min(labelEnd, optLabelX + UiTokens.XS + UiLabel.labelWidth(label, Style.LABEL))
+                    && Math.abs(mouseY - labelY) < UiTokens.LG) tooltipKey = labelKey + ".desc";
             y += h;
         }
         g.disableScissor();
         drawBar(g, rTrackX(), viewTop(), viewBottom(), rTotalH(), rightPane.offset(), calcMaxScroll(), mouseX, mouseY, rightPane.dragging());
         doneBtn.visible = changed == 0;
         exitBtn.visible = saveBtn.visible = changed > 0;
-        super.render(g, mouseX, mouseY, partialTick);
+        RoundRectRenderer.clip(g, optLabelX, viewTop(), rTrackX(), viewBottom());
+        int pointerY = mouseY >= viewTop() && mouseY < viewBottom() ? mouseY : -1000;
+        for (var widget : scrollWidgets) {
+            widget.render(g, mouseX, pointerY, partialTick);
+            if (widget.visible && widget instanceof GlassButton button && button.isHovered() && button.themeKey() != null)
+                tooltipKey = button.themeKey();
+        }
+        g.disableScissor();
+        doneBtn.render(g, mouseX, mouseY, partialTick);
+        exitBtn.render(g, mouseX, mouseY, partialTick);
+        saveBtn.render(g, mouseX, mouseY, partialTick);
 
-        if (tooltipKey != null) {
-            var lines = BodyText.wrap(Text.translatable(tooltipKey), textRenderer, 190);
+        if (picker != null) {
+            drawPicker(g, pointerX, pointerYRaw);
+            return;
+        }
+        if (feedback.tooltipReady(tooltipKey, net.minecraft.util.Util.getMeasuringTimeMs())) {
+            var lines = BodyText.wrap(Text.translatable(tooltipKey), textRenderer, Math.min(190, width - 2 * UiTokens.XL));
             int tw = 2 * UiTokens.LG;
             for (var line : lines) tw = Math.max(tw, BodyText.width(line, textRenderer) + 2 * UiTokens.LG);
             int th = lines.size()*12 + UiTokens.SECTION;
@@ -989,59 +1064,51 @@ public class ChatBubbleConfigScreen extends Screen {
 
     private void drawBubblePreview(DrawContext g) {
         int top = treeTop;
-        int other = ChatBubbleConfig.parseHexColor(otherBubbleColor, 0xFF4A4A4A);
-        int own = ChatBubbleConfig.parseHexColor(ownBubbleColor, ACCENT);
-        int otherT = ChatBubbleConfig.parseHexColor(otherTextColor, 0xFFFFFFFF);
-        int ownT = ChatBubbleConfig.parseHexColor(ownTextColor, 0xFFFFFFFF);
+        var sample = bubbleSample();
+        int own = sample.own(), other = sample.other(), ownT = sample.ownText(), otherT = sample.otherText();
         float rad = bubbleCornerRadius;
         Text otherMsg = Text.translatable("e33chat.config.preview.sample_other");
         Text ownMsg = Text.translatable("e33chat.config.preview.sample_own");
-        int w = Math.min(130, optAreaW());
+        int w = Math.min(130, layout.stacked() ? optAreaW() : (optAreaW()-UiTokens.LG)/2);
         int mx = optLabelX + optAreaW() - w;
-        RoundRectRenderer.fill(g, optLabelX, top+ConfigLayout.PREVIEW_OTHER_Y, optLabelX+w, top+ConfigLayout.PREVIEW_OTHER_Y+UiTokens.FRAME, rad, other);
-        UiLabel.centered(g, otherMsg.getString(), optLabelX+w/2, top+ConfigLayout.PREVIEW_OTHER_Y+UiTokens.FRAME/2, w-UiTokens.LG, otherT);
-        RoundRectRenderer.fill(g, mx, top+ConfigLayout.PREVIEW_OWN_Y, mx+w, top+ConfigLayout.PREVIEW_OWN_Y+UiTokens.FRAME, rad, own);
-        UiLabel.centered(g, ownMsg.getString(), mx+w/2, top+ConfigLayout.PREVIEW_OWN_Y+UiTokens.FRAME/2, w-UiTokens.LG, ownT);
-        RoundRectRenderer.rect(g, optLabelX, top+PREVIEW_H-UiTokens.HAIRLINE, rTrackX()-UiTokens.SM, top+PREVIEW_H, c().divider());
+        RoundRectRenderer.circular(g, optLabelX, top+UiTokens.TIGHT, optLabelX+w, top+UiTokens.TIGHT+UiTokens.FRAME, rad, other);
+        UiLabel.centered(g, otherMsg.getString(), optLabelX+w/2, top+UiTokens.TIGHT+UiTokens.FRAME/2, w-UiTokens.LG, otherT);
+        RoundRectRenderer.circular(g, mx, top+layout.ownSampleY(), mx+w, top+layout.ownSampleY()+UiTokens.FRAME, rad, own);
+        UiLabel.centered(g, ownMsg.getString(), mx+w/2, top+layout.ownSampleY()+UiTokens.FRAME/2, w-UiTokens.LG, ownT);
     }
 
-    private void drawPreview(DrawContext g, int y, String hex) {
-        RoundRectRenderer.control(g, previewX, y, previewX+14, y+14, 5, c().textMuted());
-        RoundRectRenderer.fill(g, previewX+UiTokens.HAIRLINE, y+UiTokens.HAIRLINE, previewX+UiTokens.FIELD_INSET-UiTokens.HAIRLINE, y+UiTokens.FIELD_INSET-UiTokens.HAIRLINE, 4,
-            ChatBubbleConfig.parseHexColor(hex, 0xFF000000));
-    }
-
-    private void drawTreeRow(DrawContext g, String key, int y, int cat, int sub, int mx, int my) {
-        boolean root = sub < 0;
-        int x = treeX + (root ? 0 : ConfigLayout.TREE_INDENT), end = treeX + treeWidth;
-        int h = root ? CAT_ROW_H : SUB_ROW_H;
-        if (y+h <= treeTop || y >= viewBottom()) return;
-        boolean selected = selectedCat == cat && (root || selectedSub == sub);
+    private boolean drawTreeRow(DrawContext g, String key, int y, int cat, int mx, int my) {
+        int x = treeX, end = treeX + treeWidth;
+        int h = CAT_ROW_H;
+        if (y+h <= treeTop || y >= viewBottom()) return false;
+        boolean selected = selectedCat == cat;
         boolean hot = mx >= x && mx < end && my >= treeTop && my < viewBottom() && my >= y && my < y+h;
         var colors = c();
-        float level = feedback.level(key, UiFeedback.Family.ROW, hot, selected);
-        if (level > 0)
-            RoundRectRenderer.fill(g, x, y, end, y+h-UiTokens.HAIRLINE, UiFeedback.Family.ROW.radius,
-                    UiFeedback.emphasis(selected ? colors.sidebarItemSelected() : colors.sidebarItemHover(), level, 1f));
+        float level = feedback.level(key, UiFeedback.Family.ROW, hot, false);
+        if (selected || level > 0)
+            RoundRectRenderer.inset(g, x, y, end, y+h, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, ConfigLayout.PAD),
+                    colors.navigation(selected, level, 1f));
+        if (selected) RoundRectRenderer.currentRow(g, x-1, y, h, colors.focusRing());
         int cy = y+h/2;
-        if (root) {
-            int arrow = com.niuqu.e33chat.render.SvgIcons.id(expanded[cat] ? "down" : "right");
-            RoundRectRenderer.fill(g, x+UiTokens.TIGHT, cy-UiTokens.COMPACT, x+13, cy+UiTokens.COMPACT, -arrow, colors.textSecondary());
+        boolean icons = treeWidth >= 84;
+        if (icons) {
             String icon = switch (key) {
                 case "e33chat.config.cat.chat" -> "chat_icon";
+                case BUBBLES -> "theme";
                 case "e33chat.config.cat.sidebar" -> "profile";
                 case "e33chat.config.cat.hud" -> "menu";
                 case "e33chat.config.cat.notify" -> "quick_chat";
                 default -> "settings";
             };
-            RoundRectRenderer.fill(g, x+UiTokens.FRAME, cy-UiTokens.MD, x+UiTokens.FRAME+UiTokens.XL, cy+UiTokens.MD, -com.niuqu.e33chat.render.SvgIcons.id(icon),
+            RoundRectRenderer.fill(g, x+5, cy-6, x+17, cy+6, -com.niuqu.e33chat.render.SvgIcons.id(icon),
                 selected ? colors.configSection() : colors.textSecondary());
-        } else if (selected) {
-            RoundRectRenderer.fill(g, x+UiTokens.XS, cy-UiTokens.SM, x+UiTokens.SM, cy+UiTokens.SM, UiTokens.HAIRLINE_RADIUS, ACCENT);
         }
-        int tx = x + (root ? UiTokens.FRAME + UiTokens.XL + UiTokens.SM : UiTokens.XL);
-        UiLabel.draw(g, Text.translatable(key).getString(), root ? Style.LABEL : Style.META,
-            tx, cy, end-tx-UiTokens.XS, selected ? colors.textPrimary() : colors.textSecondary(), false);
+        int tx = x + (icons ? 22 : 5);
+        String label = Text.translatable(key).getString();
+        var style = Style.LABEL;
+        int available = end - tx - UiTokens.XS;
+        UiLabel.draw(g, label, style, tx, cy, available, selected ? colors.textPrimary() : colors.textSecondary(), false);
+        return hot && UiLabel.labelWidth(label, style) > available;
     }
 
     @Override
@@ -1052,9 +1119,89 @@ public class ChatBubbleConfigScreen extends Screen {
     // ---- input ----
 
     @Override
+    public boolean keyPressed(int code, int scan, int mods) {
+        if (picker == null && notifications() && code == 258 && hasControlDown()) {
+            selectNotifications(Math.floorMod(notificationPage + (hasShiftDown() ? -1 : 1), notificationTabs.size()));
+            return true;
+        }
+        if (picker == null && playerInput != null && getFocused() == playerInput && (code == 257 || code == 335)) {
+            insertPlayer();
+            return true;
+        }
+        if (picker == null) return super.keyPressed(code, scan, mods);
+        if (code == 256) picker = null;
+        else if (code == 257 || code == 335) {
+            picker.accept();
+            picker = null;
+        } else if (hasControlDown()) {
+            if (code == 67) client.keyboard.setClipboard(picker.hex());
+            if (code == 86) picker.paste(client.keyboard.getClipboard().trim());
+        }
+        return true;
+    }
+
+    @Override
+    public boolean charTyped(char ch, int mods) {
+        return picker != null || super.charTyped(ch, mods);
+    }
+
+    private void drawPicker(DrawContext g, int mx, int my) {
+        var b = ColorPicker.bounds(width, height);
+        var colors = c();
+        RoundRectRenderer.rect(g, 0, 0, width, height, colors.scrim());
+        RoundRectRenderer.floatingPanel(g, b.x(), b.y(), b.w(), b.h(), colors.popupBg() | 0xff000000, 1f);
+        int cy = b.y()+11;
+        UiLabel.draw(g, picker.title, Style.LABEL, b.left(), cy, b.w()-84, colors.textPrimary(), false);
+        UiLabel.draw(g, picker.hex(), Style.META, b.right()-27, cy, 49, colors.textSecondary(), true);
+        RoundRectRenderer.fill(g, b.right()-24, cy-5, b.right()-13, cy+5, 2, picker.original);
+        RoundRectRenderer.fill(g, b.right()-11, cy-5, b.right(), cy+5, 2, picker.rgb());
+        for (int x=b.left(); x<b.fieldEnd(); x++) {
+            float t = (float)(x-b.left())/(b.fieldEnd()-b.left()-1);
+            g.fillGradient(x, b.top(), x+1, b.bottom(), UiFeedback.tint(0xffffffff, picker.hueColor(), t), 0xff000000);
+        }
+        for (int y=b.top(); y<b.bottom(); y++) {
+            float hue = (float)(y-b.top())/(b.bottom()-b.top()-1);
+            g.fill(b.right()-13, y, b.right(), y+1, java.awt.Color.HSBtoRGB(hue, 1, 1));
+        }
+        int x = picker.markerX(b), y = picker.markerY(b), hy = picker.hueY(b);
+        RoundRectRenderer.fill(g, x-4, y-4, x+4, y+4, 4, 0xff131313);
+        RoundRectRenderer.fill(g, x-3, y-3, x+3, y+3, 3, 0xffffffff);
+        RoundRectRenderer.fill(g, x-2, y-2, x+2, y+2, 2, picker.rgb());
+        RoundRectRenderer.rect(g, b.right()-15, hy-2, b.right()+2, hy+2, 0xff191919);
+        RoundRectRenderer.rect(g, b.right()-14, hy-1, b.right()+1, hy+1, 0xffffffff);
+        for (int i=0; i<ColorPicker.PRESETS.length; i++) {
+            int left = b.chipX(i), right = b.chipX(i+1)-2, top = b.chipY();
+            int color = ColorPicker.PRESETS[i];
+            boolean hot = mx>=left && mx<right && my>=top && my<top+14;
+            boolean selected = picker.rgb() == color;
+            float level = feedback.level("picker.chip." + i, UiFeedback.Family.ACTION, hot, false);
+            int pad = hot || selected ? 2 : 1;
+            RoundRectRenderer.fill(g, left, top, right, top+14, 4, selected ? colors.focusRing() : UiFeedback.tint(colors.divider(), colors.textPrimary(), level));
+            RoundRectRenderer.fill(g, left+pad, top+pad, right-pad, top+14-pad, UiTokens.innerRadius(4, pad), color);
+        }
+        for (int i=0; i<2; i++) {
+            int left = i==0 ? b.left() : b.split()+2, right = i==0 ? b.split()-2 : b.right();
+            boolean hot = mx>=left && mx<right && my>=b.buttonY() && my<b.buttonY()+19;
+            RoundRectRenderer.control(g, left, b.buttonY(), right, b.buttonY()+19, 4, colors.action(feedback.level("picker.action." + i, UiFeedback.Family.ACTION, hot, false), i==1));
+            UiLabel.centered(g, Text.translatable(i==0 ? "gui.cancel" : "gui.done").getString(),
+                    (left+right)/2, b.buttonY()+9, right-left-4, colors.textPrimary());
+        }
+    }
+
+    @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         mouseX = viewport.logical(mouseX);
         mouseY = viewport.logical(mouseY);
+        if (picker != null) {
+            if (button == 0) {
+                switch (picker.click(ColorPicker.bounds(width, height), mouseX, mouseY)) {
+                    case ACCEPT -> { picker.accept(); picker = null; }
+                    case CANCEL -> picker = null;
+                    case OPEN -> { }
+                }
+            }
+            return true;
+        }
         int w = SCROLLBAR_W;
         int rMax = calcMaxScroll();
         if (rMax > 0 && mouseX >= rTrackX() && mouseX < rTrackX() + w
@@ -1063,7 +1210,7 @@ public class ChatBubbleConfigScreen extends Screen {
             int ty = sbThumbY(viewTop(), rTrackH(), th, rightPane.offset(), rMax);
             if (mouseY < ty) startR(rightPane.offset() - rTrackH(), 120);
             else if (mouseY > ty + th) startR(rightPane.offset() + rTrackH(), 120);
-            else rightPane.dragStart((int) mouseY, rightPane.offset());
+            else rightPane.dragStart((int) mouseY);
             return true;
         }
         int tMax = calcTreeMaxScroll();
@@ -1073,62 +1220,60 @@ public class ChatBubbleConfigScreen extends Screen {
             int ty = sbThumbY(treeTop, tTrackH(), th, treePane.offset(), tMax);
             if (mouseY < ty) startT(treePane.offset() - tTrackH(), 120);
             else if (mouseY > ty + th) startT(treePane.offset() + tTrackH(), 120);
-            else treePane.dragStart((int) mouseY, treePane.offset());
+            else treePane.dragStart((int) mouseY);
             return true;
         }
-        if (button == 0 && mouseY >= treeTop && mouseY < viewBottom()) {
-            int ly = treeTop - treePane.offset();
-            for (int i = 0; i < cats.size(); i++) {
-                if (mouseY >= ly && mouseY < ly + CAT_ROW_H && mouseX >= treeX && mouseX < treeX + treeWidth) {
-                    if (mouseX < treeX + UiTokens.FRAME) {
-                        expanded[i] = !expanded[i];
-                    } else {
-                        switchCategory(i);
-                    }
+        if (button == 0 && mouseY >= treeTop && mouseY < viewBottom() && mouseX >= treeX && mouseX < treeX+treeWidth) {
+            int page = (int)(mouseY - treeTop + treePane.offset()) / CAT_ROW_H;
+            if (page < cats.size()) {
+                feedback.press(cats.get(page).key(), net.minecraft.util.Util.getMeasuringTimeMs());
+                switchCategory(page);
+            }
+            return true;
+        }
+        if (notifications() && mouseY >= treeTop && mouseY < viewTop()) {
+            for (var tab : notificationTabs) if (tab.mouseClicked(mouseX, mouseY, button)) return true;
+            return false;
+        }
+        if (mouseY < viewTop() || mouseY >= viewBottom()) {
+            for (var footer : new ButtonWidget[]{doneBtn, exitBtn, saveBtn}) {
+                if (footer.visible && footer.mouseClicked(mouseX, mouseY, button)) return true;
+            }
+            return false;
+        }
+        if (button == 0 && mouseX >= optLabelX && mouseX < optLabelX+optAreaW()) {
+            int y = viewTop() - rightPane.offset(), row = 0, wi = 0;
+            for (Opt opt : visibleOpts()) {
+                if (opt.isHeader()) { y += HEADER_H; continue; }
+                int count = widgetCounts.get(row++);
+                int h = rowHeight() * opt.rows();
+                if (mouseY >= y && mouseY < y+h && count == 1
+                        && scrollWidgets.get(wi) instanceof GlassButton toggle && (toggle.isSwitch() || opt.previewColor() != null) && toggle.active) {
+                    setFocused(toggle);
+                    toggle.onPress();
                     return true;
                 }
-                ly += CAT_ROW_H;
-                if (expanded[i]) {
-                    int sub = 0;
-                    for (Opt o : cats.get(i).opts()) {
-                        if (!o.isHeader()) continue;
-                        if (mouseY >= ly && mouseY < ly + SUB_ROW_H && mouseX >= treeX + ConfigLayout.TREE_INDENT && mouseX < treeX + treeWidth) {
-                            selectSub(i, sub);
-                            return true;
-                        }
-                        sub++;
-                        ly += SUB_ROW_H;
-                    }
-                }
-            }
-
-            int px = paletteX();
-            if (mouseY >= viewTop() && mouseX >= px && mouseX < px + PALETTE_W && (mouseX-px) % UiTokens.SECTION < UiTokens.LG) {
-                int y = viewTop() - rightPane.offset();
-                int wi = 0, row = 0;
-                for (Opt opt : visibleOpts()) {
-                    if (opt.isHeader()) { y += HEADER_H; continue; }
-                    if (opt.previewColor() != null && mouseY >= y + layout.paletteOffset() && mouseY < y + layout.paletteOffset() + UiTokens.LG) {
-                        int idx = MathHelper.clamp((int) (mouseX - px) / UiTokens.SECTION, 0, PALETTE.length - 1);
-                        String hex = PALETTE[idx];
-                        feedback.press(opt.key() + ":palette:" + idx, net.minecraft.util.Util.getMeasuringTimeMs());
-                        Ref<?> ref = opt.value();
-                        if (ref != null && ref.getter().get() instanceof String)
-                            setHexValue(ref, hex);
-                        if (wi < scrollWidgets.size() && scrollWidgets.get(wi) instanceof TextFieldWidget eb)
-                            eb.setText(hex);
-                        return true;
-                    }
-                    wi += widgetCounts.get(row++);
-                    y += rowHeight * opt.rows();
-                }
+                wi += count;
+                y += h;
             }
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        var previousInput = playerInput;
+        int previousCount = blockedPlayers.size();
+        boolean handled = super.mouseClicked(mouseX, mouseY, button);
+        // A row action can rebuild children before vanilla restores focus to the old button.
+        if (previousInput != playerInput) {
+            boolean added = blockedPlayers.size() > previousCount;
+            setFocused(added && playerInput != null && playerInput.visible ? playerInput : null);
+            setDragging(false);
+        }
+        return handled;
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (picker != null) {
+            return true;
+        }
         mouseX = viewport.logical(mouseX);
         mouseY = viewport.logical(mouseY);
         if (mouseX < treeX-UiTokens.TIGHT || mouseX >= layout.right()-UiTokens.SM || mouseY >= viewBottom()
@@ -1147,14 +1292,18 @@ public class ChatBubbleConfigScreen extends Screen {
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
         mouseX = viewport.logical(mouseX);
         mouseY = viewport.logical(mouseY);
+        if (picker != null) {
+            if (button == 0) picker.drag(ColorPicker.bounds(width, height), mouseX, mouseY);
+            return true;
+        }
         dx = viewport.logical(dx);
         dy = viewport.logical(dy);
         if (rightPane.dragging()) {
-            rightPane.dragTo((int) mouseY, rTrackH(), rTotalH(), calcMaxScroll(), 80);
+            rightPane.dragTo((int) mouseY, rTrackH(), rTotalH(), calcMaxScroll());
             return true;
         }
         if (treePane.dragging()) {
-            treePane.dragTo((int) mouseY, tTrackH(), tTotalH(), calcTreeMaxScroll(), 80);
+            treePane.dragTo((int) mouseY, tTrackH(), tTotalH(), calcTreeMaxScroll());
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dx, dy);
@@ -1164,13 +1313,20 @@ public class ChatBubbleConfigScreen extends Screen {
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         mouseX = viewport.logical(mouseX);
         mouseY = viewport.logical(mouseY);
+        if (picker != null) {
+            picker.release();
+            return true;
+        }
         rightPane.dragEnd();
         treePane.dragEnd();
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
     private void doClose() {
+        var names = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        blockedPlayers.removeIf(name -> name.isBlank() || !names.add(name.trim()));
         saveAll();
+        ChatMessageStore.purgeBlocked(blockedPlayers);
         // 纹理走 drawTexture(Identifier) 懒加载，配置改动无需重新烘焙
         client.setScreen(lastScreen);
     }

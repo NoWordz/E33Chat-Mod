@@ -43,6 +43,10 @@ public final class DesktopLabels<T> {
         Float hit = advances.get(key);
         if (hit != null) return hit;
         try {
+            if (cp >= 0x2000 && SequenceEmoji.contains(Character.toString(cp))) {
+                advances.put(key, (float)Style.BODY.size);
+                return Style.BODY.size;
+            }
             Font font = editorFace(cp).deriveFont(bold ? Font.BOLD : Font.PLAIN, (float)Style.BODY.size);
 
             float w = (float)font.getStringBounds(Character.toString(cp), METRICS).getWidth();
@@ -108,6 +112,12 @@ public final class DesktopLabels<T> {
 
     public float editorAdvance(int cp) { return advance(cp, false); }
 
+    public int labelWidth(String text, Style style) {
+        if (text.isEmpty()) return 0;
+        var font = current().deriveFont(style.bold ? Font.BOLD : Font.PLAIN, (float)style.size);
+        return 2 + (int)Math.ceil(shape(text, font, METRICS).getAdvance());
+    }
+
     public double editorCluster(String text) {
         var font = current().deriveFont((float)Style.EDITOR.size);
         return shape(java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC), font, METRICS).getAdvance();
@@ -127,10 +137,10 @@ public final class DesktopLabels<T> {
         var clusters = SequenceEmoji.CLUSTER.matcher(text);
         while (clusters.find()) {
             int i = clusters.start(), next = clusters.end();
-            var emoji = next-i > 1 ? SequenceEmoji.find(clusters.group(), font.getSize2D()) : null;
+            var emoji = SequenceEmoji.find(clusters.group(), font.getSize2D());
             if (emoji != null) {
                 spans.addAttribute(TextAttribute.CHAR_REPLACEMENT, emoji, i, i+1);
-                spans.addAttribute(TextAttribute.CHAR_REPLACEMENT, SequenceEmoji.REST, i+1, next);
+                if (next > i+1) spans.addAttribute(TextAttribute.CHAR_REPLACEMENT, SequenceEmoji.REST, i+1, next);
                 continue;
             }
             for (; i < next;) {

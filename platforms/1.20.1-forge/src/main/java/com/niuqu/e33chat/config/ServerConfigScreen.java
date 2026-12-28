@@ -50,9 +50,9 @@ public class ServerConfigScreen extends EcScreen {
     private boolean hudHidden;
 
     // 几何常量：与 ChatBubbleConfigScreen 完全一致
-    private static final int ROW_H = 32;
-    private static final int START_Y = 40;
-    private static final int CAT_X = UiTokens.XL;
+    private static final int ROW_H = 26;
+    private static final int START_Y = 36;
+    private static final int CAT_X = UiTokens.XL + UiTokens.XS;
     private static final int CAT_W = 108;
     private static final int CAT_ROW_H = 22;
     private int inputWidth() { return Math.max(60, Math.min(170, rightAreaW()-72)); }
@@ -113,8 +113,8 @@ public class ServerConfigScreen extends EcScreen {
     private String pendingPreviewText;
 
     private int selectedCat;
-    private final com.niuqu.e33chat.render.SmoothScrollPane rightPane = new com.niuqu.e33chat.render.SmoothScrollPane();
-    private final com.niuqu.e33chat.render.SmoothScrollPane treePane = new com.niuqu.e33chat.render.SmoothScrollPane();
+    private final com.niuqu.e33chat.render.SmoothScrollPane rightPane = new com.niuqu.e33chat.render.SmoothScrollPane(net.minecraft.Util::getMillis);
+    private final com.niuqu.e33chat.render.SmoothScrollPane treePane = new com.niuqu.e33chat.render.SmoothScrollPane(net.minecraft.Util::getMillis);
 
     // 右区行：label 左对齐 optLabelX；widgets 右对齐 inputX（模板行的 ✕ 例外：紧跟 label 后）
     // extraText 渲染在行内下半部（预览结果）；tooltipKey 非空时悬停显示 key+".desc"
@@ -154,8 +154,8 @@ public class ServerConfigScreen extends EcScreen {
 
     // ===== 几何：公式与客户端一致，控件宽度固定 inputWidth() =====
     private int dividerX() { return CAT_X + CAT_W + UiTokens.XL; }
-    private int optLabelX() { return dividerX() + 14; }
-    private int previewX() { return width - UiTokens.FIELD_INSET - UiTokens.XL; }
+    private int optLabelX() { return dividerX() + UiTokens.LG; }
+    private int previewX() { return width - UiTokens.XL - UiTokens.MD - UiTokens.SM; }
     private int inputX() { return previewX() - UiTokens.LG - inputWidth(); }
     private int optAreaW() { return previewX() - optLabelX() - UiTokens.SM; }
     // 右区文本（预览结果/错误提示）的最大像素宽度：从标签左缘到控件右缘线
@@ -164,11 +164,27 @@ public class ServerConfigScreen extends EcScreen {
     private int btnRight() { return previewX() - UiTokens.LG - buttonWidth(); }
     private int btnLeft() { return btnRight() - UiTokens.SM - buttonWidth(); }
     private int viewTop() { return START_Y; }
-    private int viewBottom() { return height - 2 * UiFeedback.MENU_ROW; }
+    private int viewBottom() { return height - 2 * UiFeedback.MENU_ROW - UiTokens.XS; }
+
+    private String rowHint(Row row) {
+        if (row == genInputRow) return genError;
+        if ("e33chat.server.preview".equals(row.tooltipKey()))
+            return selectedCat == 1 ? previewChatResult : previewWhisperResult;
+        for (var widget : row.widgets()) {
+            String error = boxErrors.get(widget);
+            if (error != null) return error;
+        }
+        return row.extraText();
+    }
+
+    private int rowHeight(Row row) {
+        String hint = rowHint(row);
+        return row.height() + (hint == null || hint.isEmpty() ? 0 : UiTokens.FRAME);
+    }
 
     private int totalRowsH() {
         int total = 0;
-        for (Row r : rows) total += r.height();
+        for (Row r : rows) total += rowHeight(r);
         return total;
     }
 
@@ -264,7 +280,7 @@ public class ServerConfigScreen extends EcScreen {
         for (String p : presets) {
             Button pb = new GlassButton(this::c, Component.literal("+"),
                 b -> { if (!list.contains(p)) { list.add(p); rebuild(); } }, inputX() + inputWidth() - 20, 0, 20, 20);
-            Component label = Component.literal(truncate(p, inputX() - optLabelX() - UiTokens.LG));
+            Component label = Component.literal(p);
             rows.add(new Row(label, List.of(addRenderableWidget(pb)), null, ROW_H, null, false));
         }
         // 预览：输入即出结果，结果渲染在行内下半部
@@ -303,14 +319,14 @@ public class ServerConfigScreen extends EcScreen {
     private List<String> wrapText(String raw) {
         List<String> out = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
-        int maxW = optAreaW();
+        int maxW = rightAreaW() - UiTokens.XS;
         int lastSpace = -1;
         for (int i = 0; i < raw.length(); i++) {
             char ch = raw.charAt(i);
             if (ch == ' ') lastSpace = cur.length();
             cur.append(ch);
-            if (UiLabel.bodyWidth(cur.toString()) > maxW) {
-                int cut = lastSpace > 0 ? lastSpace : cur.length() - 1;
+            if (UiLabel.labelWidth(cur.toString(), DesktopLabels.Style.LABEL) > maxW) {
+                int cut = lastSpace > cur.length()/2 ? lastSpace : cur.length() - 1;
                 if (cut <= 0) cut = cur.length() - 1;
                 String line = cur.substring(0, cut).trim();
                 if (!line.isEmpty()) out.add(line);
@@ -323,13 +339,6 @@ public class ServerConfigScreen extends EcScreen {
             if (!line.isEmpty()) out.add(line);
         }
         return out;
-    }
-
-    // 按像素宽度截断标签文本，超宽加省略号（预设模板字符串可能超过标签区）
-    private String truncate(String s, int maxWidth) {
-        if (UiLabel.bodyWidth(s) <= maxWidth) return s;
-        String cut = UiLabel.fit(s, maxWidth - UiTokens.MD);
-        return cut + "…";
     }
 
     private void generateFromMessage() {
@@ -467,8 +476,16 @@ public class ServerConfigScreen extends EcScreen {
         return n;
     }
 
+    private GlassButton heldAction;
+
+    private void releaseAction() {
+        if (heldAction != null) heldAction.held = false;
+        heldAction = null;
+    }
+
     @Override
     protected void layoutScreen() {
+        releaseAction();
         // Hide the HUD via HudVisibility (RenderGuiEvent.Pre cancellation);
         // options.hideGui is the F1 flag and would also hide the hand.
         if (!hudHidden) {
@@ -480,13 +497,14 @@ public class ServerConfigScreen extends EcScreen {
         treePane.setOffset(Mth.clamp(treePane.offset(), 0, calcTreeMaxScroll()));
 
         doneBtn = addRenderableWidget(new GlassButton(this::c, CommonComponents.GUI_DONE, b -> doClose(), width / 2 - 100, height - UiTokens.XL - 20, 200, 20));
-        exitBtn = addRenderableWidget(new GlassButton(this::c, Component.translatable("e33chat.config.exit"), b -> doClose(), width / 2 - 100 - UiTokens.SM, height - UiTokens.XL - 20, 100, 20));
+        exitBtn = addRenderableWidget(new GlassButton(this::c, Component.translatable("e33chat.config.exit"), b -> onClose(), width / 2 - 100 - UiTokens.SM, height - UiTokens.XL - 20, 100, 20));
         saveBtn = addRenderableWidget(new GlassButton(this::c, Component.translatable("e33chat.server.save"), b -> save(), width / 2 + UiTokens.SM, height - UiTokens.XL - 20, 100, 20));
 
         relayoutWidgets();
     }
 
     private void rebuild() {
+        releaseAction();
         rightPane.setOffset(0);
         setFocused(null);
         clearWidgets();
@@ -508,13 +526,13 @@ public class ServerConfigScreen extends EcScreen {
                 w.setY(y);
                 w.visible = y >= viewTop() && y + 20 <= viewBottom();
             }
-            y += row.height();
+            y += rowHeight(row);
         }
     }
 
     // ===== 滚动条 + 平滑滚动（照抄 ChatBubbleConfigScreen 机制） =====
 
-    private int rTrackX() { return width - UiTokens.LG - ChatScrollbar.WIDTH; }
+    private int rTrackX() { return width - UiTokens.FIELD_INSET - ChatScrollbar.WIDTH; }
     private int rTrackH() { return viewBottom() - viewTop(); }
     private int rTotalH() { return calcMaxScroll() + rTrackH(); }
     private int tTrackX() { return dividerX() - ChatScrollbar.WIDTH - UiTokens.XS; }
@@ -530,8 +548,9 @@ public class ServerConfigScreen extends EcScreen {
     }
 
     private void tickAnims() {
-        rightPane.tick(calcMaxScroll());
-        treePane.tick(calcTreeMaxScroll());
+        boolean motion = ChatBubbleConfig.ANIMATION_ENABLED.get();
+        rightPane.tick(calcMaxScroll(), motion);
+        treePane.tick(calcTreeMaxScroll(), motion);
         relayoutWidgets();
     }
 
@@ -561,7 +580,7 @@ public class ServerConfigScreen extends EcScreen {
             int ty = ChatScrollbar.thumbY(viewTop(), rTrackH(), th, rightPane.offset(), rMax);
             if (mouseY < ty) startR(rightPane.offset() - rTrackH(), 120);
             else if (mouseY > ty + th) startR(rightPane.offset() + rTrackH(), 120);
-            else rightPane.dragStart((int) mouseY, rightPane.offset());
+            else rightPane.dragStart((int) mouseY);
             return true;
         }
         int tMax = calcTreeMaxScroll();
@@ -571,13 +590,37 @@ public class ServerConfigScreen extends EcScreen {
             int ty = ChatScrollbar.thumbY(START_Y, tTrackH(), th, treePane.offset(), tMax);
             if (mouseY < ty) startT(treePane.offset() - tTrackH(), 120);
             else if (mouseY > ty + th) startT(treePane.offset() + tTrackH(), 120);
-            else treePane.dragStart((int) mouseY, treePane.offset());
+            else treePane.dragStart((int) mouseY);
             return true;
         }
         if (button == 0) {
+            if (mouseX >= optLabelX()-UiTokens.SM && mouseX < previewX() && mouseY >= viewTop() && mouseY < viewBottom()) {
+                int y = viewTop() - rightPane.offset();
+                for (Row row : rows) {
+                    if (mouseY >= y && mouseY < y+20 && row.widgets().size() == 1
+                            && row.widgets().get(0) instanceof GlassButton toggle && toggle.isSwitch() && toggle.active && toggle.visible) {
+                        setFocused(toggle);
+                        toggle.onPress();
+                        return true;
+                    }
+                    // Rebuilding a template row on mouse-down would discard its pressed state.
+                    for (var widget : row.widgets()) {
+                        if (widget instanceof GlassButton action && !action.isSwitch() && action.active
+                                && action.isMouseOver(mouseX, mouseY)) {
+                            releaseAction();
+                            heldAction = action;
+                            action.held = true;
+                            setFocused(action);
+                            return true;
+                        }
+                    }
+                    y += rowHeight(row);
+                }
+            }
             int ly = START_Y - treePane.offset();
             for (int i = 0; i < CAT_KEYS.length; i++) {
-                if (mouseY >= ly && mouseY < ly + CAT_ROW_H && mouseX >= CAT_X && mouseX <= CAT_X + CAT_W) {
+                if (mouseY >= START_Y && mouseY < viewBottom() && mouseY >= ly && mouseY < ly + CAT_ROW_H - UiTokens.XS && mouseX >= CAT_X && mouseX < CAT_X + CAT_W) {
+                    feedback.press(CAT_KEYS[i], net.minecraft.Util.getMillis());
                     switchCategory(i);
                     return true;
                 }
@@ -602,11 +645,11 @@ public class ServerConfigScreen extends EcScreen {
     @Override
     public boolean logicalDragged(double mouseX, double mouseY, int button, double dx, double dy) {
         if (rightPane.dragging()) {
-            rightPane.dragTo((int) mouseY, rTrackH(), rTotalH(), calcMaxScroll(), 80);
+            rightPane.dragTo((int) mouseY, rTrackH(), rTotalH(), calcMaxScroll());
             return true;
         }
         if (treePane.dragging()) {
-            treePane.dragTo((int) mouseY, tTrackH(), tTotalH(), calcTreeMaxScroll(), 80);
+            treePane.dragTo((int) mouseY, tTrackH(), tTotalH(), calcTreeMaxScroll());
             return true;
         }
         return super.logicalDragged(mouseX, mouseY, button, dx, dy);
@@ -616,6 +659,12 @@ public class ServerConfigScreen extends EcScreen {
     public boolean logicalReleased(double mouseX, double mouseY, int button) {
         rightPane.dragEnd();
         treePane.dragEnd();
+        if (button == 0 && heldAction != null) {
+            var target = heldAction;
+            releaseAction();
+            if (mouseY >= viewTop() && mouseY < viewBottom()) target.mouseClicked(mouseX, mouseY, button);
+            return true;
+        }
         return super.logicalReleased(mouseX, mouseY, button);
     }
 
@@ -623,9 +672,12 @@ public class ServerConfigScreen extends EcScreen {
 
     @Override
     public void renderContent(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        RoundRectRenderer.floatingPanel(g, 4, 4, width-UiTokens.LG, height-UiTokens.LG, c().configBg(), 1f);
+        RoundRectRenderer.floatingPanel(g, 4, 4, width-UiTokens.LG, height-UiTokens.LG, c().configBg(), GlassMode.current().chrome);
         tickAnims();
-        UiLabel.centered(g, title.getString(), DesktopLabels.Style.HEADING, width/2, 18, width-2*UiTokens.FRAME, c().configTitle());
+        UiLabel.draw(g, title.getString(), DesktopLabels.Style.HEADING, CAT_X, 17, width-2*CAT_X, c().configTitle(), false);
+        int top = START_Y - UiTokens.SM, bottom = viewBottom() + UiTokens.SM;
+        RoundRectRenderer.fill(g, CAT_X-UiTokens.SM, top, dividerX()-UiTokens.LG, bottom, UiTokens.SURFACE_RADIUS, GlassMode.current().surface(c().sidebarBg()));
+        RoundRectRenderer.fill(g, dividerX()-UiTokens.XS, top, width-UiTokens.SECTION, bottom, UiTokens.SURFACE_RADIUS, GlassMode.current().content(c().panelBg()));
         String tooltipKey = null;
 
         // 左侧分类树（照抄客户端：选中高亮 + 左侧竖条，裁剪到视口）
@@ -633,20 +685,19 @@ public class ServerConfigScreen extends EcScreen {
         int ly = START_Y - treePane.offset();
         for (int i = 0; i < CAT_KEYS.length; i++) {
             boolean sel = i == selectedCat;
-            boolean hover = mouseX >= CAT_X && mouseX <= CAT_X + CAT_W && mouseY >= ly && mouseY < ly + CAT_ROW_H;
-            float level = feedback.level(CAT_KEYS[i], UiFeedback.Family.ROW, hover, sel);
-            RoundRectRenderer.fill(g, CAT_X, ly, CAT_X+CAT_W, ly+CAT_ROW_H-UiTokens.HAIRLINE, UiFeedback.Family.ROW.radius,
-                    UiFeedback.emphasis(sel ? c().sidebarItemSelected() : c().sidebarItemHover(), level, 1f));
+            boolean hover = mouseX >= CAT_X && mouseX < CAT_X + CAT_W && mouseY >= ly && mouseY < ly + CAT_ROW_H - UiTokens.XS;
+            float level = feedback.level(CAT_KEYS[i], UiFeedback.Family.ROW, hover, false);
+            RoundRectRenderer.inset(g, CAT_X, ly, CAT_X+CAT_W, ly+CAT_ROW_H-UiTokens.XS, UiFeedback.Family.ROW.radius,
+                    c().navigation(sel, level, 1f));
+            if (sel) RoundRectRenderer.currentRow(g, CAT_X-1, ly, CAT_ROW_H-UiTokens.XS, c().focusRing());
             UiLabel.draw(g, Component.translatable(CAT_KEYS[i]).getString(), DesktopLabels.Style.LABEL,
-                    CAT_X+UiTokens.MD, ly+CAT_ROW_H/2, CAT_W-UiTokens.XL, c().textPrimary(), false);
+                    CAT_X+UiTokens.MD, ly+(CAT_ROW_H-UiTokens.XS)/2, CAT_W-UiTokens.XL, c().textPrimary(), false);
             ly += CAT_ROW_H;
         }
         g.disableScissor();
         drawBar(g, tTrackX(), START_Y, viewBottom(), tTotalH(), treePane.offset(), calcTreeMaxScroll(),
             mouseX, mouseY, treePane.dragging());
 
-        // 分类与选项区分隔线
-        RoundRectRenderer.rect(g, dividerX(), START_Y-UiTokens.MD, dividerX()+1, viewBottom(), c().divider());
         RoundRectRenderer.clip(g, optLabelX() - UiTokens.SM, viewTop(), width, viewBottom());
         int y = viewTop() - rightPane.offset();
         for (Row row : rows) {
@@ -654,38 +705,30 @@ public class ServerConfigScreen extends EcScreen {
                 // 分区标题：灰字左对齐 + 字右侧延伸一条细分隔线（同客户端配置界面）
                 Component label = row.label();
                 UiLabel.draw(g, label.getString(), DesktopLabels.Style.HEADING, optLabelX(), y+15, optAreaW(), c().configTitle(), false);
-                y += row.height();
+                y += rowHeight(row);
                 continue;
             }
             if (!row.label().getString().isEmpty()) {
-                if (!row.widgets().isEmpty() && (y < viewTop() || y+20 > viewBottom())) { y += row.height(); continue; }
+                if (!row.widgets().isEmpty() && (y < viewTop() || y+20 > viewBottom())) { y += rowHeight(row); continue; }
                 int labelY = row.height() == ROW_H ? y + UiTokens.MD : y + UiTokens.XS;
                 int end = previewX()-UiTokens.LG;
                 for (var widget : row.widgets()) end = Math.min(end, widget.getX()-UiTokens.COMPACT);
-                boolean hot = mouseX >= optLabelX()-UiTokens.SM && mouseX < previewX() && mouseY >= y && mouseY < y+20;
+                boolean hot = !row.widgets().isEmpty() && mouseX >= optLabelX()-UiTokens.SM && mouseX < previewX() && mouseY >= y && mouseY < y+20;
                 float level = feedback.level(row, UiFeedback.Family.ROW, hot, false);
                 RoundRectRenderer.fill(g, optLabelX()-UiTokens.SM, y, previewX(), y+20, UiFeedback.Family.ROW.radius,
-                        UiFeedback.emphasis(c().sidebarItemHover(), level, 1f));
+                        GlassMode.current().content(c().row(level)));
                 UiLabel.draw(g, row.label().getString(), DesktopLabels.Style.LABEL, optLabelX(), labelY+UiTokens.SM, end-optLabelX(), c().configLabel(), false);
                 if (row.tooltipKey() != null && y >= viewTop() && y + 20 <= viewBottom()
                     && mouseX >= optLabelX() - UiTokens.SM && mouseX <= inputX() - UiTokens.SECTION && mouseY >= y && mouseY <= y + 20)
                     tooltipKey = row.tooltipKey();
             }
-            if (row.extraText() != null && !row.extraText().isEmpty()) {
-                UiLabel.draw(g, row.extraText(), DesktopLabels.Style.META, optLabelX(), y+UiFeedback.MENU_ROW+UiTokens.COMPACT, rightAreaW(), c().textSecondary(), false);
+            String hint = rowHint(row);
+            if (hint != null && !hint.isEmpty()) {
+                boolean preview = "e33chat.server.preview".equals(row.tooltipKey());
+                UiLabel.draw(g, hint, DesktopLabels.Style.META, optLabelX(), y+ROW_H+UiTokens.SM, rightAreaW(),
+                        preview ? c().textSecondary() : c().dangerText(c().panelBg()), false);
             }
-            // 实时校验错误：行内控件下方红字（模板行），像素截断防溢出
-            for (AbstractWidget w : row.widgets()) {
-                if (w instanceof EditBox eb && boxErrors.containsKey(eb)) {
-                    UiLabel.draw(g, boxErrors.get(eb), DesktopLabels.Style.META, optLabelX(), y+UiFeedback.MENU_ROW+UiTokens.MD, rightAreaW(), 0xFFFF4444, false);
-                    break;
-                }
-            }
-            // 生成失败提示：对齐在生成输入框所在行下方（与模板警告同风格），像素截断
-            if (genError != null && row == genInputRow) {
-                UiLabel.draw(g, genError, DesktopLabels.Style.META, optLabelX(), y+UiFeedback.MENU_ROW+UiTokens.MD, rightAreaW(), 0xFFFF4444, false);
-            }
-            y += row.height();
+            y += rowHeight(row);
         }
         g.disableScissor();
         drawBar(g, rTrackX(), viewTop(), viewBottom(), rTotalH(), rightPane.offset(), calcMaxScroll(),
@@ -698,12 +741,12 @@ public class ServerConfigScreen extends EcScreen {
 
         renderWidgets(g, mouseX, mouseY, partialTick);
 
-        if (changed > 0)
-            UiLabel.draw(g, Component.translatable("e33chat.config.changed", changed).getString(), DesktopLabels.Style.META, optLabelX(), height-42, rightAreaW(), c().configLabel(), false);
+        if (changed > 0 && error == null)
+            UiLabel.draw(g, Component.translatable("e33chat.config.changed", changed).getString(), DesktopLabels.Style.META, width-CAT_X, 17, rightAreaW(), c().configLabel(), true);
 
         if (error != null) {
             // 保存校验失败：底部固定红字（模板行/生成行的实时错误已在行下方各自显示），像素截断
-            UiLabel.draw(g, error, DesktopLabels.Style.META, optLabelX(), viewBottom()-UiTokens.LG, rightAreaW(), 0xFFFF4444, false);
+            UiLabel.draw(g, error, DesktopLabels.Style.META, width-CAT_X, 17, rightAreaW(), c().dangerText(c().configBg()), true);
         }
 
         if (tooltipKey != null) {

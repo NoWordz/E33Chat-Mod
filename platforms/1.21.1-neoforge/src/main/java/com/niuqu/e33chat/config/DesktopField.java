@@ -57,7 +57,7 @@ public class DesktopField extends EditBox {
         int x = getX(), caret = x + line.x(getCursorPosition());
         int anchor = x + line.x(((EditorAccessor)this).e33chat$anchor());
         if (isFocused() && anchor != caret)
-            RoundRectRenderer.rect(g, Math.min(anchor, caret), cy-UiTokens.COMPACT, Math.max(anchor, caret), cy+UiTokens.COMPACT, ink(c.sidebarItemSelected()));
+            RoundRectRenderer.rect(g, Math.min(anchor, caret), cy-UiTokens.COMPACT, Math.max(anchor, caret), cy+UiTokens.COMPACT, ink(c.selection()));
         UiLabel.draw(g, line.text().substring(line.start(), line.end()), DesktopLabels.Style.EDITOR,
                 x, cy, getWidth()+UiTokens.TIGHT, ink(c.textPrimary()), false);
         if (isFocused() && System.currentTimeMillis()%1000 < 550)

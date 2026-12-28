@@ -90,7 +90,14 @@ public final class PanelBackground {
         com.niuqu.e33chat.image.ImageLoader.executor().execute(() -> {
             NativeImage img = null;
             try (FileInputStream in = new FileInputStream(file)) {
-                img = NativeImage.read(in);
+                if (file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".png")) {
+                    img = NativeImage.read(in);
+                } else {
+                    // NativeImage on newer clients accepts PNG only. GIF wallpapers use frame zero.
+                    var picture = javax.imageio.ImageIO.read(in);
+                    if (picture == null) throw new java.io.IOException("Unsupported wallpaper format");
+                    img = com.niuqu.e33chat.image.RasterImageDecoder.fromBufferedImage(picture);
+                }
                 if (img.getWidth() <= 0 || img.getHeight() <= 0) throw new IllegalStateException("empty image");
                 final NativeImage decoded = img;
                 img = null;
@@ -98,6 +105,7 @@ public final class PanelBackground {
             } catch (Throwable t) {
                 if (img != null) img.close();
                 synchronized (LOCK) {
+                    if (!forKey.equals(loadedKey)) return;
                     failed = true;
                     if (!warnedPath) {
                         warnedPath = true;
@@ -154,35 +162,32 @@ public final class PanelBackground {
         }
     }
 
-    /**
-     * Where the panel background is looking, in normalized picture coordinates:
-     * the point that is centered, plus how tight the view is. Wide pictures over
-     * a narrow panel lose their sides under plain cover-cropping, so the user
-     * needs a way to choose which part survives — that choice lives here.
-     *
-     * <p>Expressed as center + zoom rather than an absolute rectangle so it
-     * survives the panel changing shape: when the panel's aspect ratio changes,
-     * the same center and zoom still describe something valid.
-     */
-    public record Crop(float centerX, float centerY, float zoom) {
+    /** Free frames store normalized dimensions. Legacy cover frames use zoom and zero dimensions. */
+    public record Crop(float centerX, float centerY, float zoom, float width, float height) {
+        public Crop(float x, float y, float zoom) { this(x, y, zoom, 0, 0); }
         /** Centered, widest view: exactly the old cover-crop behaviour. */
         public static final Crop DEFAULT = new Crop(0.5f, 0.5f, 1f);
     }
 
     /**
-     * Parses the {@code panel_bg_crop} value ("centerX,centerY,zoom"). Blank or
+     * Parses the {@code panel_bg_crop} value ("centerX,centerY,width,height" or legacy "centerX,centerY,zoom"). Blank or
      * malformed input falls back to {@link Crop#DEFAULT}, so a hand-edited config
      * can never wedge the panel.
      */
     public static Crop parseCrop(String raw) {
         if (raw == null || raw.isBlank()) return Crop.DEFAULT;
-        String[] parts = raw.trim().split(",");
-        if (parts.length != 3) return Crop.DEFAULT;
+        String[] parts = raw.trim().split(",", -1);
+        if (parts.length != 3 && parts.length != 4) return Crop.DEFAULT;
         try {
             float cx = Float.parseFloat(parts[0].trim());
             float cy = Float.parseFloat(parts[1].trim());
             float zoom = Float.parseFloat(parts[2].trim());
             if (!Float.isFinite(cx) || !Float.isFinite(cy) || !Float.isFinite(zoom)) return Crop.DEFAULT;
+            if (parts.length == 4) {
+                float h = Float.parseFloat(parts[3].trim());
+                if (!Float.isFinite(h) || h <= 0 || zoom <= 0 || zoom > 1 || h > 1) return Crop.DEFAULT;
+                return new Crop(clamp01(cx), clamp01(cy), 1, zoom, h);
+            }
             return new Crop(clamp01(cx), clamp01(cy), Math.max(1f, zoom));
         } catch (NumberFormatException e) {
             return Crop.DEFAULT;
@@ -191,6 +196,7 @@ public final class PanelBackground {
 
     /** Serializes a crop for the config; the inverse of {@link #parseCrop}. */
     public static String formatCrop(Crop crop) {
+        if (crop.width() > 0) return crop.centerX()+","+crop.centerY()+","+crop.width()+","+crop.height();
         return String.format(java.util.Locale.ROOT, "%.4f,%.4f,%.4f",
             crop.centerX(), crop.centerY(), crop.zoom());
     }
@@ -227,6 +233,10 @@ public final class PanelBackground {
             srcW /= minZoom;
             srcH /= minZoom;
         }
+        if (crop.width() > 0 && crop.height() > 0) {
+            srcW = texW * clamp01(crop.width());
+            srcH = texH * clamp01(crop.height());
+        }
         int w = Math.max(1, Math.round(srcW));
         int h = Math.max(1, Math.round(srcH));
         // Center on the chosen point, then keep the rect inside the picture.
@@ -245,25 +255,14 @@ public final class PanelBackground {
     public static ResourceLocation textureId() { return available() ? ID : null; }
 
     /**
-     * Aspect ratio (w/h) the panel was last drawn at. The crop editor frames the
-     * selection box with it, so the picture the user picks is exactly what the
-     * panel will show. The chat panel draws every frame, so this is current by
-     * the time any settings screen opens; the fallback only matters in the
-     * window between mod start and the first frame.
-     */
-    private static volatile float lastAspect = 0.4f;
-    public static float lastTargetAspect() { return lastAspect; }
-
-    /**
      * Draw the custom image over the given rect using the configured framing.
      * Never upsets blend state (the shared colored-texture path restores it).
      */
     public static void draw(net.minecraft.client.gui.GuiGraphics g,
                             int x, int y, int w, int h, float alpha) {
-        if (w > 0 && h > 0) lastAspect = (float) w / h;
         if (!available() || w <= 0 || h <= 0 || alpha <= 0.003f) return;
         int[] src = sourceRect(texW, texH, w, h, parseCrop(ChatBubbleConfig.PANEL_BG_CROP.get()));
-        com.niuqu.e33chat.texture.ColoredTextureRenderer.drawWithAlpha(
-            g, ID, x, y, w, h, src[0], src[1], src[2], src[3], texW, texH, alpha);
+        com.niuqu.e33chat.texture.ColoredTextureRenderer.drawRegion(
+            g, ID, x, y, w, h, src[0], src[1], src[2], src[3], texW, texH, alpha, 0, ChatBubbleConfig.PANEL_BG_BRIGHTNESS.get() / 100f);
     }
 }

@@ -11,8 +11,8 @@
     "没有同名类（功能并进它的 ChatBubbleScreen 了）—— 进映射层就欠 Fabric 一份",
     "不存在的孪生，所以在两端钉等。等 Fabric 侧拆出同名类即可转正进层。",
     "",
-    "AnimationStyle / GroupChannelState：三端逐字相同、本可进 shared/，但它们引用",
-    "平台类（render.Animation / store.ChatMessageStore），shared/ 不许向下依赖 ——",
+    "GroupChannelState：三端逐字相同、本可进 shared/，但它引用",
+    "平台类 store.ChatMessageStore，shared/ 不许向下依赖 ——",
     "在三端钉等。等引用解耦（facade 化）即可进 shared/。",
     "",
     "5 个 render 测试：Forge 与 Neo 逐字相同，Fabric 没有对应测试 —— 两端钉等。",
@@ -28,7 +28,6 @@
     "src/main/java/com/niuqu/e33chat/render/ChatBars.java",
     "src/main/java/com/niuqu/e33chat/render/ChatContextMenus.java",
     "src/main/java/com/niuqu/e33chat/render/ChatLayout.java",
-    "src/main/java/com/niuqu/e33chat/render/AnimationStyle.java",
     "src/main/java/com/niuqu/e33chat/chat/GroupChannelState.java",
     {
       "path": "src/main/java/com/niuqu/e33chat/chat/capture/EasyBotParser.java",

@@ -24,8 +24,7 @@ import java.util.UUID;
  */
 public class PlayerProfileScreen extends EcScreen {
 
-    private static final int PANEL_W = 220;
-    private static final int PANEL_H = 196;
+    private int panelWidth, panelHeight;
     private static final int BTN_H = 20;
 
     private final Screen parent;
@@ -43,12 +42,14 @@ public class PlayerProfileScreen extends EcScreen {
 
     @Override
     protected void layoutScreen() {
-        panelX = (width - PANEL_W) / 2;
-        panelY = (height - PANEL_H) / 2;
-        btnW = (PANEL_W - UiTokens.MARGIN - UiTokens.LG) / 2;
+        panelWidth = Math.min(264, width - 2 * UiTokens.SM) & ~1;
+        panelHeight = Math.min(176, height - 2 * UiTokens.SM);
+        panelX = (width - panelWidth) / 2;
+        panelY = (height - panelHeight) / 2;
+        btnW = (panelWidth - UiTokens.MARGIN - UiTokens.LG) / 2;
         btnWhisperX = panelX + UiTokens.XL;
         btnCopyX = btnWhisperX + btnW + UiTokens.LG;
-        btnY = panelY + PANEL_H - UiTokens.XL - BTN_H;
+        btnY = panelY + panelHeight - UiTokens.XL - BTN_H;
     }
 
     private PlayerInfo info() {
@@ -68,18 +69,17 @@ public class PlayerProfileScreen extends EcScreen {
         ChatBubbleTheme.Colors c = Appearance.snapshot();
 
         // Panel (SDF 圆角：阴影 + 底色，与气泡同画法)
-        RoundRectRenderer.floatingPanel(g, panelX, panelY, PANEL_W, PANEL_H, c.popupBg(), 1f);
+        RoundRectRenderer.floatingPanel(g, panelX, panelY, panelWidth, panelHeight, c.popupBg(), 1f);
 
         PlayerInfo info = info();
         boolean online = info != null;
-        boolean isSelf = Minecraft.getInstance().player != null
-            && Minecraft.getInstance().player.getName().getString().equalsIgnoreCase(playerName);
+        boolean isSelf = self();
         UUID uuid = online ? info.getProfile().getId() : null;
 
         // Hero: head (face + hat layer)
-        int headS = 40;
-        int headX = panelX + (PANEL_W - headS) / 2;
-        int headY = panelY + UiTokens.FIELD_INSET;
+        int headS = Math.max(12, panelHeight - 136);
+        int headX = panelX + (panelWidth - headS) / 2;
+        int headY = panelY + UiTokens.XL + UiTokens.TIGHT;
         ResourceLocation skin = SkinResolver.getSkin(uuid, playerName);
         ColoredTextureRenderer.drawWithAlpha(g, skin,
             headX, headY, headS, headS, 8.0F, 8.0F, 8, 8, 64, 64, 1f);
@@ -90,10 +90,10 @@ public class PlayerProfileScreen extends EcScreen {
         String badge = Component.translatable(isSelf ? "e33chat.profile.self"
             : online ? "e33chat.profile.online" : "e33chat.profile.offline").getString();
         int nameY = headY + headS + UiTokens.LG;
-        UiLabel.centered(g, playerName, DesktopLabels.Style.HEADING, width/2, nameY+UiTokens.TIGHT, PANEL_W-UiTokens.MARGIN, c.textPrimary());
-        UiLabel.centered(g, badge, DesktopLabels.Style.META, width/2, nameY+UiTokens.FRAME, PANEL_W-UiTokens.MARGIN, c.textSecondary());
+        UiLabel.centered(g, playerName, DesktopLabels.Style.HEADING, width/2, nameY+UiTokens.TIGHT, panelWidth-UiTokens.MARGIN, c.textPrimary());
+        UiLabel.centered(g, badge, DesktopLabels.Style.META, width/2, nameY+UiTokens.FRAME, panelWidth-UiTokens.MARGIN, c.textSecondary());
 
-        int fieldX = panelX + UiTokens.FRAME;
+        int fieldX = panelX + UiTokens.XL;
         int fieldY = nameY + UiTokens.MARGIN + UiTokens.MD;
         int lineH = font.lineHeight + UiTokens.SM;
         fieldY = drawField(g, Component.translatable("e33chat.profile.uuid").getString(),
@@ -106,47 +106,64 @@ public class PlayerProfileScreen extends EcScreen {
 
         // Buttons
         boolean hoverW = over(mouseX, mouseY, btnWhisperX, btnY, btnW, BTN_H);
-        boolean hoverC = over(mouseX, mouseY, btnCopyX, btnY, btnW, BTN_H);
+        boolean hoverC = over(mouseX, mouseY, self() ? btnWhisperX : btnCopyX, btnY, self() ? panelWidth - UiTokens.MARGIN : btnW, BTN_H);
         String whisperLabel = Component.translatable("e33chat.context.whisper").getString();
-        String copyLabel = Component.translatable("e33chat.profile.copy_uuid").getString();
-        action(g, c, "whisper", whisperLabel, btnWhisperX, btnY, btnW, BTN_H, hoverW, true);
-        action(g, c, "copy", copyLabel, btnCopyX, btnY, btnW, BTN_H, hoverC, false);
+        String copyLabel = Component.translatable(online ? "e33chat.profile.copy_uuid" : "e33chat.profile.copy_name").getString();
+        if (!isSelf) action(g, c, "whisper", whisperLabel, btnWhisperX, btnY, btnW, BTN_H, hoverW, true);
+        action(g, c, "copy", copyLabel, isSelf ? btnWhisperX : btnCopyX, btnY, isSelf ? panelWidth - UiTokens.MARGIN : btnW, BTN_H, hoverC, false);
     }
 
     private int drawField(GuiGraphics g, String label, String value, int x, int y, int lineH,
                           ChatBubbleTheme.Colors c) {
-        UiLabel.draw(g, label, DesktopLabels.Style.META, x, y+lineH/2, 56, c.textSecondary(), false);
-        UiLabel.draw(g, value, DesktopLabels.Style.META, x+56+UiTokens.SM, y+lineH/2, PANEL_W-2*UiTokens.FRAME-56-UiTokens.SM, c.textPrimary(), false);
+        UiLabel.draw(g, label, DesktopLabels.Style.META, x, y+lineH/2, 40, c.textSecondary(), false);
+        UiLabel.draw(g, value, DesktopLabels.Style.META, x+40+UiTokens.SM, y+lineH/2, panelWidth-2*UiTokens.XL-40-UiTokens.SM, c.textPrimary(), false);
         return y + lineH;
     }
 
+    private boolean self() {
+        return Minecraft.getInstance().player != null
+            && Minecraft.getInstance().player.getName().getString().equalsIgnoreCase(playerName);
+    }
+
     private static boolean over(double mx, double my, int x, int y, int w, int h) {
-        return mx >= x && mx <= x + w && my >= y && my <= y + h;
+        return mx >= x && mx < x + w && my >= y && my < y + h;
     }
 
     @Override
     public boolean logicalClicked(double mouseX, double mouseY, int button) {
         if (button == 0) {
-            if (over(mouseX, mouseY, btnWhisperX, btnY, btnW, BTN_H)) {
+            if (!self() && over(mouseX, mouseY, btnWhisperX, btnY, btnW, BTN_H)) armedAction = "whisper";
+            else if (over(mouseX, mouseY, self() ? btnWhisperX : btnCopyX, btnY, self() ? panelWidth - UiTokens.MARGIN : btnW, BTN_H)) armedAction = "copy";
+            if (armedAction != null) return true;
+            // Click outside the panel closes (WeChat-style dismiss)
+            if (!over(mouseX, mouseY, panelX, panelY, panelWidth, panelHeight)) {
+                onClose();
+                return true;
+            }
+        }
+        return super.logicalClicked(mouseX, mouseY, button);
+    }
+
+    @Override public boolean logicalReleased(double mouseX, double mouseY, int button) {
+        if (button == 0) {
+            String target = armedAction;
+            armedAction = null;
+            if ("whisper".equals(target) && !self() && over(mouseX, mouseY, btnWhisperX, btnY, btnW, BTN_H)) {
                 Minecraft mc = Minecraft.getInstance();
                 var chat = parent instanceof com.niuqu.e33chat.render.ChatBubbleScreen previous ? previous : new com.niuqu.e33chat.render.ChatBubbleScreen("");
                 mc.setScreen(chat);
                 chat.openWhisper(playerName);
                 return true;
             }
-            if (over(mouseX, mouseY, btnCopyX, btnY, btnW, BTN_H)) {
+            if ("copy".equals(target) && over(mouseX, mouseY, self() ? btnWhisperX : btnCopyX, btnY, self() ? panelWidth - UiTokens.MARGIN : btnW, BTN_H)) {
+                feedback.press("copy", net.minecraft.Util.getMillis());
                 PlayerInfo info = info();
                 String text = info != null ? info.getProfile().getId().toString() : playerName;
                 Minecraft.getInstance().keyboardHandler.setClipboard(text);
                 return true;
             }
-            // Click outside the panel closes (WeChat-style dismiss)
-            if (!over(mouseX, mouseY, panelX, panelY, PANEL_W, PANEL_H)) {
-                onClose();
-                return true;
-            }
         }
-        return super.logicalClicked(mouseX, mouseY, button);
+        return super.logicalReleased(mouseX, mouseY, button);
     }
 
     @Override

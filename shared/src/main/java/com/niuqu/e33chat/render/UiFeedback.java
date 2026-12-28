@@ -12,7 +12,7 @@ public final class UiFeedback {
     }
     public static final int PANEL_MS = 150, SIDEBAR_MS = 260, MESSAGE_MS = 250, STAGGER_MS = 40;
     public static final int PRESS_MS = 100;
-    public static final int SIDEBAR_ALPHA = 243, RAIL_ALPHA = 249;
+    public static final int SIDEBAR_ALPHA = 235, RAIL_ALPHA = 255;
     public static final int ICON = 12, TARGET = 16, INSET = UiTokens.MD, STEP = 24, MENU_ROW = 20;
 
     /** State is keyed by control identity, never by screen coordinates. */
@@ -29,7 +29,7 @@ public final class UiFeedback {
         }
         public float sample(Family family, boolean hot, boolean active, long now, boolean animate) {
             float next = hot ? 1f : active ? .72f : 0f;
-            if (!animate) { duration = 0; target = next; }
+            if (!animate) { pressedUntil = 0; duration = 0; target = next; }
             else if (target != next) {
                 start = value(now); changed = now; target = next;
                 duration = next > start ? family.enterMs : family.exitMs;
@@ -42,18 +42,69 @@ public final class UiFeedback {
             return size() > 256;
         }
     };
+    private String tooltip;
+    private long tooltipSince;
+    public boolean tooltipReady(String key, long now) {
+        if (!java.util.Objects.equals(key, tooltip)) {
+            tooltip = key;
+            tooltipSince = now;
+        }
+        return key != null && now - tooltipSince >= 350;
+    }
+
     private long time, pressedAt;
     private Object pressed;
+    private String heldConversation;
+    private boolean wasCurrent;
+
+    // Conversation switching is immediate; keep the pressed origin until pointer release.
+    public void holdConversation(String key, boolean current) {
+        heldConversation = key;
+        wasCurrent = current;
+    }
+    public void releaseConversation() { heldConversation = null; }
+    public int conversation(ChatBubbleTheme.Colors colors, String key, boolean current, boolean hot, float alpha) {
+        float hover = level(key, Family.ROW, hot, false);
+        return hot && key.equals(heldConversation) ? colors.conversation(wasCurrent, 1.5f, alpha)
+                : colors.conversation(current, hover, alpha);
+    }
     private boolean animate;
-    public void frame(long now, boolean enabled) { time = now; animate = enabled; }
-    public void press(Object key, long now) { pressed = key; pressedAt = now; }
+    public void frame(long now, boolean enabled) { time = now; animate = enabled; if (!enabled) pressed = null; }
+    public void press(Object key, long now) { if (animate) { pressed = key; pressedAt = now; } }
     public float level(Object key, Family family, boolean hot, boolean active) {
         float value = tracks.computeIfAbsent(key, k -> new Track()).sample(family, hot, active, time, animate);
         if (animate && key.equals(pressed) && time - pressedAt < PRESS_MS) return 1.5f;
         return value;
     }
+    /** Closing starts at the phase reached at dismissal, even within the first frame. */
+    public float popupPhase(long opened, long closed) {
+        boolean closing = closed > 0 && closed >= opened;
+        if (!animate) return closing ? 0f : 1f;
+        long stop = closing ? closed : time;
+        float phase = Math.min(1f, Math.max(0, stop - opened) / (float) Family.SURFACE.enterMs);
+        if (!closing) return phase;
+        float exit = Math.min(1f, Math.max(0, time - closed) / (float) Family.SURFACE.exitMs);
+        return phase * (1f - exit);
+    }
+
+    /** The exact transform used for both rendering and pointer input until the next frame. */
+    public record PopupPose(float alpha, float scale, float dx, float dy) {
+        public static final PopupPose HIDDEN = new PopupPose(0, 1, 0, 0);
+        public double x(double screenX) { return (screenX - dx) / scale; }
+        public double y(double screenY) { return (screenY - dy) / scale; }
+        public boolean visible() { return alpha > .02f; }
+    }
+
+    public PopupPose popup(AnimationStyle style, long opened, long closed, int width, int height) {
+        float phase = style == AnimationStyle.NONE ? 1f : popupPhase(opened, closed);
+        float alpha = AnimationCurves.styleCurve(style, phase);
+        float scale = style == AnimationStyle.ZOOM ? .85f + .15f * AnimationCurves.easeOutBack(alpha) : 1f;
+        float slide = style == AnimationStyle.SLIDE ? (1 - alpha) * 10 : 0;
+        return new PopupPose(alpha, scale, (1 - scale) * width / 2, (1 - scale) * height / 2 + slide);
+    }
+
     public static int tint(int from, int to, float t) {
-        if (t > 1f) return tint(to, ChatBubbleTheme.ACCENT, Math.min(.42f, (t - 1f) * .84f));
+        if (t > 1f) return tint(to, from, Math.min(.42f, (t - 1f) * .84f));
         t = Math.max(0,t);
         int result = 0;
         for (int shift = 0; shift <= 24; shift += 8) {
@@ -61,9 +112,5 @@ public final class UiFeedback {
             result |= Math.round(a + (b-a)*t) << shift;
         }
         return result;
-    }
-    public static int emphasis(int color, float level, float alpha) {
-        if (level > 1) color = tint(color, ChatBubbleTheme.ACCENT, .42f);
-        return ChatBubbleTheme.alphaBlend(color, Math.round(255 * alpha * Math.min(1, level)));
     }
 }

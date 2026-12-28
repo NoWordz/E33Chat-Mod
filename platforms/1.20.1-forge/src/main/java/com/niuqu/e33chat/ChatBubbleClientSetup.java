@@ -4,8 +4,6 @@ import com.niuqu.e33chat.render.RoundRectRenderer;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import net.minecraft.client.Minecraft;
-import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.PreparableReloadListener;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -15,9 +13,12 @@ import net.minecraftforge.client.ConfigScreenHandler;
 import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.ModLoadingContext;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 
 @OnlyIn(Dist.CLIENT)
+@Mod.EventBusSubscriber(modid = ChatBubbleMod.MODID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
 public class ChatBubbleClientSetup {
     public static void init() {
         ModLoadingContext.get().registerExtensionPoint(
@@ -25,22 +26,29 @@ public class ChatBubbleClientSetup {
             () -> new ConfigScreenHandler.ConfigScreenFactory(
                 (mc, screen) -> new ChatBubbleConfigScreen(screen)));
         FMLJavaModLoadingContext.get().getModEventBus().addListener(RoundRectRenderer::registerShaders);
-        FMLJavaModLoadingContext.get().getModEventBus().addListener(ChatBubbleClientSetup::registerReloadListener);
         MinecraftForge.EVENT_BUS.register(new ChatBubbleClientListener());
         com.niuqu.e33chat.store.ChatMessageStore.setMessageEffectObserver(
             new com.niuqu.e33chat.chat.notification.ChatMessageEffects());
     }
 
-    private static void registerReloadListener(RegisterClientReloadListenersEvent event) {
+    // Register before the first reload: FMLClientSetupEvent is already too late.
+    @SubscribeEvent
+    public static void registerReloadListener(RegisterClientReloadListenersEvent event) {
         event.registerReloadListener(new PreparableReloadListener() {
             @Override
             public CompletableFuture<Void> reload(PreparableReloadListener.PreparationBarrier barrier, ResourceManager resourceManager,
                                                   ProfilerFiller prepProfiler, ProfilerFiller reloadProfiler,
                                                   Executor backgroundExecutor, Executor gameExecutor) {
-                // 纹理全部走 blit(RL) 懒加载（getTexture 自动 new SimpleTexture），F3+T 重载后自动重读资源包新 PNG
-                // 字体笔画宽度也可能随资源包变化，通知高度缓存失效
-                com.niuqu.e33chat.render.ChatBubbleScreen.onClientResourceReload();
-                return barrier.wait(null);
+                return CompletableFuture.supplyAsync(() -> {
+                    var emoji = new com.niuqu.e33chat.render.EmojiResources();
+                    resourceManager.listResources("emoji", id -> id.getNamespace().equals("modernui"))
+                            .forEach((id, resource) -> emoji.add(id.getPath(), resource::open));
+                    return emoji;
+                }, backgroundExecutor).thenCompose(barrier::wait).thenAcceptAsync(emoji -> {
+                    emoji.apply();
+                    com.niuqu.e33chat.render.UiLabel.clear();
+                    com.niuqu.e33chat.render.ChatBubbleScreen.onClientResourceReload();
+                }, gameExecutor);
             }
         });
     }

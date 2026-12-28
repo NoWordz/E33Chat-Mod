@@ -62,7 +62,7 @@ public class ChatBubbleMod {
     }
 
     // 2.3.12: client config moved from config/e33chat-client.toml to
-    // config/e33chat/e33chat-client.toml (next to the emote pack). Runs before
+    // config/e33chat/e33chat-client.toml. Runs before
     // registerConfig so Forge loads the migrated file on first start.
     private static void migrateClientConfig() {
         Path configDir = FMLPaths.CONFIGDIR.get();

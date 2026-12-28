@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Local emote pack: static images in &lt;configDir&gt;/e33chat/emotes/ (png/jpg/gif).
+ * Local emote pack: static images in &lt;gameDir&gt;/e33chat/emotes/ (png/jpg/gif).
  * Clicking one sends it through the normal image upload path.
  */
 public final class EmoteStore {
@@ -31,7 +31,7 @@ public final class EmoteStore {
     private EmoteStore() {}
 
     public static File dir() {
-        return net.minecraftforge.fml.loading.FMLPaths.CONFIGDIR.get().resolve("e33chat/emotes").toFile();
+        return new com.niuqu.e33chat.config.ClientAssets(net.minecraft.client.Minecraft.getInstance().gameDirectory.toPath()).emotes().toFile();
     }
 
     public static boolean isImageFile(File f) {

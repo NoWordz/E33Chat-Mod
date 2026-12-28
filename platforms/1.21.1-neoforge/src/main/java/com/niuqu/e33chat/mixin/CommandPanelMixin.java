@@ -51,9 +51,8 @@ public abstract class CommandPanelMixin {
         for (int i = 0; i < panel.rows(); i++) {
             int top = panel.top(i), index = offset + i;
             float level = e33chat$feedback.level(i, UiFeedback.Family.ROW, hovered == i, false);
-            int bg = index == current ? colors.sidebarItemSelected() : colors.popupBg();
             RoundRectRenderer.fill(g, left, top, right, top + CommandPanel.ROW, UiTokens.CONTROL_RADIUS,
-                UiFeedback.tint(bg, colors.sidebarItemHover(), level * (index == current ? .35f : 1f)));
+                colors.popupItem(index == current, level, 1f));
             UiLabel.draw(g, suggestionList.get(index).getText(), DesktopLabels.Style.BODY,
                 left + UiTokens.MD, top + CommandPanel.ROW / 2, right - left - 2 * UiTokens.MD, colors.textPrimary(), false);
         }

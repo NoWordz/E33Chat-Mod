@@ -65,13 +65,13 @@ public class ChatSearchPanel {
                 counter = Text.translatable("e33chat.search.no_match").getString();
             else
                 counter = (searchMatchIdx + 1) + "/" + searchMatches.size();
-            counterW = UiLabel.bodyWidth(counter) + UiTokens.MD;
+            counterW = Math.min(inputW / 2, UiLabel.labelWidth(counter, Style.META) + UiTokens.MD);
         }
 
         boolean hoverInput = mouseX >= inputX && mouseX < inputX + inputW
             && mouseY >= inputY && mouseY < inputY + INPUT_H;
-        com.niuqu.e33chat.render.RoundRectRenderer.fill(g, inputX, inputY, inputX + inputW, inputY + INPUT_H, 4,
-            ChatBubbleTheme.alphaBlend(c.field(feedback.level("edit", UiFeedback.Family.FIELD, hoverInput, searchInput.isFocused())), a255));
+        com.niuqu.e33chat.render.RoundRectRenderer.card(g, inputX, inputY, inputX + inputW, inputY + INPUT_H, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, UiTokens.SM),
+            ChatBubbleTheme.fade(c.field(feedback.level("edit", UiFeedback.Family.FIELD, hoverInput, searchInput.isFocused())), alpha));
 
         if (!counter.isEmpty()) {
             int cc = searchMatches.isEmpty() ? c.textMuted() : c.textSecondary();
@@ -87,7 +87,7 @@ public class ChatSearchPanel {
 
         if (searchInput.getText().isEmpty()) {
             String ph = Text.translatable("e33chat.search.placeholder").getString();
-            UiLabel.draw(g, ph, Style.META, inputX+UiTokens.TIGHT, inputY+INPUT_H/2, editW-UiTokens.COMPACT, ChatBubbleTheme.alphaBlend(c.textMuted(), a255), false);
+            UiLabel.draw(g, ph, Style.META, inputX+UiTokens.XS, inputY+INPUT_H/2, editW-UiTokens.COMPACT, ChatBubbleTheme.alphaBlend(c.textMuted(), a255), false);
         }
     }
 

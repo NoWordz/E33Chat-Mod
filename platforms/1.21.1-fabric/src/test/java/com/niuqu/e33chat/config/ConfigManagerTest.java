@@ -16,6 +16,17 @@ class ConfigManagerTest {
     @TempDir
     Path dir;
 
+    @Test void missingOrUnknownGlassKeepsExistingTheme() throws Exception {
+        Path p = dir.resolve("client.json");
+        for (String json : new String[]{"{\"theme\":\"navy\"}", "{\"theme\":\"navy\",\"glass_mode\":\"OTHER\"}"}) {
+            Files.writeString(p, json);
+            var loaded = ConfigManager.load(p);
+            assertEquals("navy", loaded.theme());
+            assertEquals(90, loaded.cardOpacity());
+            assertEquals(com.niuqu.e33chat.render.GlassMode.DEFAULT, loaded.glassMode());
+        }
+    }
+
     @Test
     void zeroValuesSurviveRoundTrip() throws Exception {
         Path p = dir.resolve("client.json");
@@ -34,10 +45,15 @@ class ConfigManagerTest {
             true, true,
             null, null, null, null,
             6, 20, true, false, 0, 100,
-            "", 100, null);
+            "", 63, 42, null, com.niuqu.e33chat.render.GlassMode.FULL, 300, 74);
         ConfigManager.save(p, c);
 
         ChatBubbleConfig loaded = ConfigManager.load(p);
+        assertEquals(com.niuqu.e33chat.render.GlassMode.FULL, loaded.withTheme("navy").glassMode());
+        assertEquals(42, loaded.withTheme("light").panelBgBrightness());
+        assertEquals(63, loaded.panelBgOpacity());
+        assertEquals(74, loaded.withTheme("light").cardOpacity());
+        assertEquals(300, loaded.withTheme("white").blurStrength());
         assertEquals(0, loaded.panelOpacity(), "panelOpacity 0 (fully transparent) must survive");
         assertEquals(0, loaded.soundVolume(), "soundVolume 0 (muted) must survive");
         assertEquals(0, loaded.bannerCornerRadius(), "bannerCornerRadius 0 (square) must survive");

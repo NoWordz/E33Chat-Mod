@@ -49,7 +49,7 @@ public final class ChatScrollbar {
         if (maxScroll <= 0) return;
         if (alpha <= 0.005f && !dragging) return;
 
-        int trackX = layout.panelX() + layout.panelW() - WIDTH;
+        int trackX = layout.panelX() + layout.panelW() - ComposerLayout.GUTTER - WIDTH;
         int trackH = effectiveMsgBottom - layout.msgTop();
         int thumbH = thumbHeight(trackH, messageTotalH);
         int thumbY = thumbY(layout.msgTop(), trackH, thumbH, scrollOffset, maxScroll);

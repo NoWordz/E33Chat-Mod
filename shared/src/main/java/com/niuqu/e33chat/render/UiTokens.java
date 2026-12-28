@@ -8,6 +8,9 @@ package com.niuqu.e33chat.render;
  */
 public final class UiTokens {
     private UiTokens() {}
+    /** Parallel contours keep a common corner centre. A square never gains a radius. */
+    public static int innerRadius(int outer, int inset) { return Math.max(0, outer - inset); }
+    public static int edge(int size, int content) { return Math.max(0, size - content) / 2; }
     public static final int XS = 2, SM = 4, MD = 6, LG = 8, XL = 12;
     public static final int HAIRLINE = 1, TIGHT = XS + HAIRLINE, COMPACT = SM + HAIRLINE;
     public static final int SECTION = LG + XS, FRAME = LG * 2, MARGIN = XL * 2;
@@ -19,11 +22,16 @@ public final class UiTokens {
     }
     public static final int QUOTE_EXTRA = SM + TIGHT;
     public static final int QUOTE_ICON = 9, QUOTE_LABEL = TIGHT + QUOTE_ICON + XS;
-    public static final int QUOTE_RESERVE = QUOTE_LABEL + SM;
+    public static final int QUOTE_RESERVE = QUOTE_LABEL + XS;
     public static final int MENU_LABEL = MD + UiFeedback.ICON + MD + HAIRLINE;
     public static final int MENU_TEXT_RESERVE = MENU_LABEL + MD;
     public static final int HAIRLINE_RADIUS = 1, DOT_RADIUS = 2, SCROLL_RADIUS = 3;
-    public static final int POPUP_ALPHA = 240, CONTROL_RADIUS = 4, SURFACE_RADIUS = 6;
+    public static final int CONTROL_RADIUS = 4, SURFACE_RADIUS = 6;
+    /** Horizontal inset at a given depth into a quarter circle. */
+    public static float cornerInset(float radius, float depth) {
+        float dy = Math.max(0, radius - depth);
+        return radius - (float) Math.sqrt(Math.max(0, radius * radius - dy * dy));
+    }
     public static final int SWITCH_W = 26, SWITCH_H = 14;
 
     // ---- 圆角（2 档，00e 拍板：中 8-12 / 大 16） ----
@@ -40,10 +48,11 @@ public final class UiTokens {
     /** 面板内容边距 */
     public static final int PAD = LG;
     /** 气泡内边距 */
-    public static final int BUBBLE_PAD_X = COMPACT;
-    public static final int BUBBLE_PAD_Y = TIGHT;
+    public static final int BUBBLE_PAD_X = SM;
+    public static final int BUBBLE_PAD_Y = BUBBLE_PAD_X;
     /** 头像与气泡/名字的间距（气泡和名字共用） */
-    public static final int AVATAR_GAP = MD;
+    public static final int AVATAR_GAP = SM;
+    public static final int MESSAGE_NAME_HEIGHT = 11;
     public static final int AVATAR_NAME_GAP = AVATAR_GAP;
 
     // ---- 弹层动画时长（07 §1.4/§2.6：进入 200ms ease-out / 退出 150ms ease-in） ----

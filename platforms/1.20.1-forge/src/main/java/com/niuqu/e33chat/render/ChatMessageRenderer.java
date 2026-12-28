@@ -28,7 +28,7 @@ public final class ChatMessageRenderer {
 
     public static final int BUBBLE_PAD_X = UiTokens.BUBBLE_PAD_X;
     public static final int BUBBLE_PAD_Y = UiTokens.BUBBLE_PAD_Y;
-    static final int NAME_H = 13;
+    static final int NAME_H = UiTokens.MESSAGE_NAME_HEIGHT;
     static final int TIME_SEP_H = 14;
 
     // ---- Bubble size (px: target text height, 5-14, default 9 = vanilla) ----
@@ -292,7 +292,7 @@ public final class ChatMessageRenderer {
                             ? Component.translatable("e33chat.image.failed").getString()
                             : Component.translatable("e33chat.image.loading").getString();
                     UiLabel.draw(g, txt, DesktopLabels.Style.BODY, imgX, y+UiTokens.SM, w,
-                        ChatBubbleTheme.alphaBlend(limited ? 0xFFFF5555 : c.textSecondary(), (int)(255 * alpha)), false);
+                        ChatBubbleTheme.alphaBlend(limited ? c.dangerText(c.panelBg()) : c.textSecondary(), (int)(255 * alpha)), false);
                 }
             }
             // Open the URL in the system browser on click; hover shows the URL
@@ -319,12 +319,12 @@ public final class ChatMessageRenderer {
             if (quoteX < panelX + ChatLayout.PAD) quoteX = panelX + ChatLayout.PAD;
             if (quoteX + quoteW > panelX + panelW - ChatLayout.PAD)
                 quoteW = panelX + panelW - ChatLayout.PAD - quoteX;
-            RoundRectRenderer.fill(g, quoteX, y, quoteX + quoteW, y + font.lineHeight + UiTokens.SM, ChatBubbleConfig.BUBBLE_CORNER_RADIUS.get(),
-                ChatBubbleTheme.alphaBlend(c.contextHover(), (int)(255 * alpha)));
+            RoundRectRenderer.circular(g, quoteX, y, quoteX + quoteW, y + font.lineHeight + UiTokens.SM, ChatBubbleConfig.BUBBLE_CORNER_RADIUS.get(),
+                ChatBubbleTheme.alphaBlend(c.quoteBg(), (int)(255 * alpha)));
             RoundRectRenderer.reply(g, quoteX + UiTokens.TIGHT, y + UiTokens.XS + (UiTokens.QUOTE_ICON)/2, (UiTokens.QUOTE_ICON)+UiTokens.XS, ChatBubbleTheme.alphaBlend(c.textSecondary(), (int)(255 * alpha)));
             renderLineWithClicks(g, font, quoteDisplay,
                 quoteX + UiTokens.QUOTE_LABEL, y + UiTokens.XS, ChatBubbleTheme.alphaBlend(c.textSecondary(), (int)(255 * alpha)),
-                null, index, 0, TextSpan.KIND_QUOTE, 1f, c.contextHover(), clickableSpans, textSpans, selection);
+                null, index, 0, TextSpan.KIND_QUOTE, 1f, c.quoteBg(), clickableSpans, textSpans, selection);
         }
 
         // Hit-test region for avatar clicks / context menus: the message span.
@@ -393,7 +393,7 @@ public final class ChatMessageRenderer {
                         ? Component.translatable("e33chat.image.failed").getString()
                         : Component.translatable("e33chat.image.loading").getString();
                 UiLabel.draw(g, txt, DesktopLabels.Style.BODY, emoteX, emoteY+UiTokens.SM, w,
-                    ChatBubbleTheme.alphaBlend(limited ? 0xFFFF5555 : c.textSecondary(), (int)(255 * alpha)), false);
+                    ChatBubbleTheme.alphaBlend(limited ? c.dangerText(c.panelBg()) : c.textSecondary(), (int)(255 * alpha)), false);
             }
         }
         Style st = Style.EMPTY
@@ -748,12 +748,12 @@ public final class ChatMessageRenderer {
 
         // 气泡背景：SDF 圆角（shader 数学，任何半径平滑；配置实时生效，不可被资源包覆盖）
         // 坐标已含 bubble_size 缩放，圆角半径同样按比例缩放，否则放大后圆角相对变小
-        if (!own) bg = ChatBubbleConfig.THEME.get().incomingBubble(bg);
+        bg = own ? c.outgoing(bg) : ChatBubbleConfig.THEME.get().incomingBubble(bg);
         fg = ChatBubbleTheme.readable(fg, bg);
         if (index == searchHighlightIndex)
-            RoundRectRenderer.fill(g, bubbleX-1, bubbleY-1, bubbleX+bubbleW+1, bubbleY+bubbleH+1,
-                cornerRadius * s + 1, ChatBubbleTheme.alphaBlend(ChatBubbleTheme.ACCENT, (int)(255 * alpha)));
-        RoundRectRenderer.fill(g, bubbleX, bubbleY, bubbleX + bubbleW, bubbleY + bubbleH,
+            RoundRectRenderer.circular(g, bubbleX-1, bubbleY-1, bubbleX+bubbleW+1, bubbleY+bubbleH+1,
+                cornerRadius * s + 1, ChatBubbleTheme.alphaBlend(c.focusRing(), (int)(255 * alpha)));
+        RoundRectRenderer.circular(g, bubbleX, bubbleY, bubbleX + bubbleW, bubbleY + bubbleH,
             cornerRadius * s, ChatBubbleTheme.alphaBlend(bg, (int)(255 * alpha)));
 
         Style fb = findRootClickStyle(msg.content());
@@ -821,7 +821,7 @@ public final class ChatMessageRenderer {
             if (quoteX + quoteW > panelX + panelW - ChatLayout.PAD)
                 quoteW = panelX + panelW - ChatLayout.PAD - quoteX;
             // 引用块：SDF 圆角（随 bubble_size 缩放）
-            RoundRectRenderer.fill(g, quoteX, quoteY, quoteX + quoteW, quoteY + quoteH, cornerRadius * s, ChatBubbleTheme.alphaBlend(c.contextHover(), (int)(255 * alpha)));
+            RoundRectRenderer.circular(g, quoteX, quoteY, quoteX + quoteW, quoteY + quoteH, cornerRadius * s, ChatBubbleTheme.alphaBlend(c.quoteBg(), (int)(255 * alpha)));
             RoundRectRenderer.reply(g, quoteX + (int)(UiTokens.TIGHT*s), quoteY + (int)(UiTokens.XS*s) + (Math.max(1,(int)(UiTokens.QUOTE_ICON*s)))/2, (Math.max(1,(int)(UiTokens.QUOTE_ICON*s)))+UiTokens.XS, ChatBubbleTheme.alphaBlend(c.textSecondary(), (int)(255 * alpha)));
             int beforeText = textSpans.size();
             g.pose().pushPose();
@@ -829,7 +829,7 @@ public final class ChatMessageRenderer {
             if (s != 1f) g.pose().scale(s, s, 1f);
             renderLineWithClicks(g, font, quoteDisplay,
                 0, 0, ChatBubbleTheme.alphaBlend(c.textSecondary(), (int)(255 * alpha)), null,
-                index, 0, TextSpan.KIND_QUOTE, s, c.contextHover(), clickableSpans, textSpans, selection);
+                index, 0, TextSpan.KIND_QUOTE, s, c.quoteBg(), clickableSpans, textSpans, selection);
             g.pose().popPose();
             for (int i = beforeText; i < textSpans.size(); i++) {
                 TextSpan sp = textSpans.get(i);

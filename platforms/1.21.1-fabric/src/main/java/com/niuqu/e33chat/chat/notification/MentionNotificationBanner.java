@@ -9,6 +9,8 @@ import com.niuqu.e33chat.ChatBubbleClientSetup;
 import com.niuqu.e33chat.store.ChatMessageStore;
 import com.niuqu.e33chat.render.RoundRectRenderer;
 import com.niuqu.e33chat.render.UiTokens;
+import com.niuqu.e33chat.render.ComposerLayout;
+import com.niuqu.e33chat.ChatBubbleScreen;
 import com.niuqu.e33chat.texture.ColoredTextureRenderer;
 import com.niuqu.e33chat.render.BodyText;
 import net.minecraft.client.MinecraftClient;
@@ -33,9 +35,9 @@ public class MentionNotificationBanner {
     private static final long EXIT_MS = 150;
     private static final int AVATAR = 24;
     private static final int AVATAR_HAT = 26;
-    private static final int AVATAR_X = UiTokens.LG;
+    private static final int AVATAR_X = UiTokens.COMPACT + UiTokens.edge(AVATAR_HAT, AVATAR);
     private static final int TEXT_X = AVATAR_X + AVATAR + UiTokens.MD;
-    private static final int TEXT_X_PLAIN = UiTokens.LG;   // no-avatar banners (system) start text flush left
+    private static final int TEXT_X_PLAIN = UiTokens.COMPACT;   // no-avatar banners (system) start text flush left
     private static final int MAX_TEXT_W = 170;   // fixed content-area width cap for every banner
     private static final int BANNER_H = 36;
     private static final int MAX_MSG_LINES = 2;
@@ -75,7 +77,7 @@ public class MentionNotificationBanner {
         // [系统] 标签与第一行内容同行，内容宽度预算扣掉标签宽，避免同行溢出横幅
         boolean hasAvatar = type != NotificationType.SYSTEM;
         int textOriginX = hasAvatar ? TEXT_X : TEXT_X_PLAIN;
-        int maxTextW = Math.min(MAX_TEXT_W, com.niuqu.e33chat.render.ChatBubbleHudOverlay.hudViewport().width() - textOriginX - UiTokens.XL);
+        int maxTextW = Math.min(MAX_TEXT_W, com.niuqu.e33chat.render.ChatBubbleHudOverlay.hudViewport().width() - textOriginX - UiTokens.COMPACT);
         int dotsW = UiLabel.bodyWidth("...");
 
         List<OrderedText> nameLines = BodyText.wrap(labeledName, mc.textRenderer, maxTextW);
@@ -103,7 +105,7 @@ public class MentionNotificationBanner {
             // 纯文本：[系统] 与第一行内容并排，横幅宽度按合并行算
             textW = Math.max(textW, BodyText.width(nameSeq, mc.textRenderer) + BodyText.width(msgLines.get(0), mc.textRenderer));
         }
-        int bannerW = textOriginX + textW + UiTokens.XL;
+        int bannerW = textOriginX + textW + UiTokens.COMPACT;
         // 高度：头像横幅固定 36（装名字+内容+头像）；纯文本系统横幅按行数紧凑
         // （上下各 5px 边距），1 行 ~20 / 2 行 ~30，不再留大片空白
         int bannerH = hasAvatar ? BANNER_H
@@ -189,6 +191,42 @@ public class MentionNotificationBanner {
             float alpha = currentAlpha(b, now);
             renderBanner(g, b.data, screenW, y, scale, alpha);
         }
+    }
+
+    public ComposerLayout.Header header(ChatBubbleScreen chat, int screenW, int x) {
+        if (ChatBubbleClientSetup.config().mentionBannerEnabled() && banners.size() + exiting.size() == 1 && ChatBubbleClientSetup.config().bannerOffsetY() == 0) {
+            PendingBanner b = banners.isEmpty() ? exiting.get(0).data : banners.get(0).data;
+            if (chat.panelRight() + ComposerLayout.GAP + b.bannerW > screenW)
+                return chat.headerLayout(b.bannerW, b.bannerH, x);
+        }
+        return chat.headerLayout(0, 0, x);
+    }
+
+    private ComposerLayout.Box placement(ChatBubbleScreen chat, int screenW, PendingBanner b, int x) {
+        int widest = b.bannerW;
+        for (var item : banners) widest = Math.max(widest, item.data.bannerW);
+        for (var item : exiting) widest = Math.max(widest, item.data.bannerW);
+        if (chat.panelRight() + ComposerLayout.GAP + widest <= screenW) {
+            return ComposerLayout.banner(screenW, chat.panelRight(), b.bannerW, x);
+        }
+        var header = header(chat, screenW, x).banner();
+        if (header != null) return header;
+        return ComposerLayout.banner(screenW, screenW, b.bannerW, x);
+    }
+
+    /** Reserve the settled stack once, including its exit, without chasing animated positions. */
+    public int messageStart(ChatBubbleScreen chat, int screenW, int top, int bottom) {
+        if (!ChatBubbleClientSetup.config().mentionBannerEnabled() || banners.isEmpty() && exiting.isEmpty()) return top;
+        PendingBanner first = banners.isEmpty() ? exiting.get(0).data : banners.get(0).data;
+        int origin = placement(chat, screenW, first, 0).y();
+        if (origin < ComposerLayout.HEADER_HEIGHT) return top;
+        float edge = 0;
+        for (int i = 0; i < banners.size(); i++) {
+            var item = banners.get(i);
+            edge = Math.max(edge, targetY(i, item) + item.data.bannerH * targetScale(i));
+        }
+        for (var item : exiting) edge = Math.max(edge, item.y + item.data.bannerH * item.scale);
+        return Math.max(top, Math.min(bottom - ComposerLayout.ROW, origin + (int) Math.ceil(edge) + ComposerLayout.GAP));
     }
 
     public int currentMessageIndex() {
@@ -331,6 +369,11 @@ public class MentionNotificationBanner {
         int bannerW = b.bannerW;
         int bannerH = b.bannerH;
         int x = (screenW - bannerW) / 2 + ChatBubbleClientSetup.config().bannerOffsetX();
+        if (mc.currentScreen instanceof ChatBubbleScreen chat) {
+            var placement = placement(chat, screenW, b, x);
+            x = placement.x();
+            y += placement.y();
+        }
         int iy = (int) y;
 
         if (scale != 1f) {
@@ -357,12 +400,12 @@ public class MentionNotificationBanner {
             ? b.msgLines.subList(0, 1) : b.msgLines;
         int nameColor, msgColor;
         if (b.hasAvatar) {
-            int avatarY = iy + (bannerH - AVATAR_HAT) / 2;
+            int avatarY = iy + UiTokens.edge(bannerH, AVATAR);
             Identifier skin = getSkin(b.senderUUID, b.senderName.getString());
             drawPlayerHead(g, skin, x + AVATAR_X, avatarY, AVATAR, AVATAR_HAT, alpha);
 
             // Name (prefix already baked into nameSeq in enqueue)
-            int nameY = iy + UiTokens.MD;
+            int nameY = iy + UiTokens.edge(bannerH, (1 + drawLines.size()) * mc.textRenderer.fontHeight + UiTokens.XS);
             int nameAlpha = (int) ((theme.textPrimary() >>> 24) * alpha);
             nameColor = (nameAlpha << 24) | (theme.textPrimary() & 0x00FFFFFF);
             drawLine(g, b.nameSeq, textX, nameY, nameColor, false);

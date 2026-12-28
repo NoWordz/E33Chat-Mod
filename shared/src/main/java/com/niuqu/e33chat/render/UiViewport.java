@@ -2,6 +2,7 @@ package com.niuqu.e33chat.render;
 
 /** Immutable conversion at the Minecraft/EC boundary. One design unit is two pixels at 100%. */
 public record UiViewport(int width, int height, double pixels, float poseScale) {
+    public static final int DEFAULT_PERCENT = 200;
     private static final ThreadLocal<UiViewport> CURRENT = new ThreadLocal<>();
     // Keep on-disk percentages compatible. The editor displays framebuffer pixels per unit.
     public static String multiplier(int percent) {

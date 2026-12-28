@@ -32,7 +32,7 @@ public final class ChatSidebar {
                                               EditBox searchBox, int scrollOffset) {
         if (!visible) return false;
         int localX = (int)mouseX - screenX;
-        if (localX < 0 || localX > WIDTH) return false;
+        if (localX < 0 || localX >= WIDTH) return false;
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.player.connection == null) return false;
@@ -40,7 +40,7 @@ public final class ChatSidebar {
         if (mouseY >= ComposerLayout.SEARCH_Y && mouseY < ComposerLayout.SEARCH_Y + SEARCH_H) return true;
         int y = ComposerLayout.SEARCH_Y + SEARCH_H + ComposerLayout.ROW_GAP;
         if (mouseY >= y && mouseY < y + ITEM_H) return true;
-        y += ITEM_H + UiTokens.XS;
+        y += ITEM_H + ComposerLayout.ROW_GAP;
         var players = new ArrayList<>(mc.player.connection.getOnlinePlayers());
         String selfName = mc.player.getName().getString();
         String filter = searchBox.getValue().toLowerCase().trim();
@@ -51,7 +51,7 @@ public final class ChatSidebar {
             if (ChatBubbleConfig.isSidebarHidden(name)) continue;
             if (!filter.isEmpty() && !name.toLowerCase().contains(filter)) continue;
             if (mouseY >= scrollY && mouseY < scrollY + ITEM_H) return true;
-            scrollY += ITEM_H + UiTokens.XS;
+            scrollY += ITEM_H + ComposerLayout.ROW_GAP;
         }
         return false;
     }
@@ -62,13 +62,6 @@ public final class ChatSidebar {
                               ResourceLocation privateTipIcon,
                               EditBox searchBox, int scrollOffset, int maxScroll, float alpha,
                               int screenH, UiFeedback feedback) {
-        // Background/divider span the real screen height: a hardcoded cap
-        // disappears below y=999 on large GUIs (scale 1 at 1080p+).
-        RoundRectRenderer.fill(g, 0, 0, 0+WIDTH, 0+screenH, 0,
-                    ChatBubbleTheme.alphaBlend(c.sidebarBg(), Math.round(UiFeedback.SIDEBAR_ALPHA * alpha)));
-        RoundRectRenderer.fill(g, WIDTH - UiTokens.HAIRLINE, 0, WIDTH, screenH, 0,
-                    ChatBubbleTheme.alphaBlend(c.sidebarDivider(), Math.round(255 * alpha)));
-
         Minecraft mc = Minecraft.getInstance();
         int y = 2;
 
@@ -79,13 +72,11 @@ public final class ChatSidebar {
         int sbx = UiFeedback.INSET;
         int sby = ComposerLayout.SEARCH_Y;
         int sbw = WIDTH - 2 * sbx;
-        RoundRectRenderer.fill(g, sbx, sby, sbx+sbw, sby+SEARCH_H, UiFeedback.Family.FIELD.radius,
-                    ChatBubbleTheme.alphaBlend(c.inputBg(), Math.round(255 * alpha)));
         boolean hoverSearch = mouseX >= sbx && mouseX < sbx + sbw
             && mouseY >= sby && mouseY < sby + SEARCH_H;
         float focus = feedback.level("filter", UiFeedback.Family.FIELD, hoverSearch, searchBox.isFocused());
-        if (focus > 0) RoundRectRenderer.fill(g, sbx, sby, sbx + sbw, sby + SEARCH_H, UiFeedback.Family.FIELD.radius,
-            ChatBubbleTheme.alphaBlend(ChatBubbleTheme.ACCENT, Math.round(44 * focus * alpha)));
+        RoundRectRenderer.card(g, sbx, sby, sbx+sbw, sby+SEARCH_H, UiTokens.SURFACE_RADIUS,
+                ChatBubbleTheme.fade(c.field(focus), alpha));
         if (searchBox.getValue().isEmpty() && !searchBox.isFocused()) {
             UiLabel.draw(g, Component.translatable("e33chat.sidebar.search").getString(), DesktopLabels.Style.LABEL,
                 sbx + UiTokens.SM, sby + 9, sbw - UiTokens.LG, muted, false);
@@ -94,13 +85,8 @@ public final class ChatSidebar {
 
         boolean isPublic = whisperPartner == null;
         boolean hoverTab = mouseX >= 0 && mouseX < WIDTH && mouseY >= y && mouseY < y + ITEM_H;
-        if (isPublic)
-            RoundRectRenderer.fill(g, sbx, y, sbx+sbw, y+ITEM_H, UiFeedback.Family.ROW.radius,
-                    ChatBubbleTheme.alphaBlend(c.sidebarItemSelected(), Math.round(255 * alpha)));
-        float hoverTabLevel = feedback.level("public", UiFeedback.Family.ROW, hoverTab && !isPublic, false);
-            if (!isPublic && hoverTabLevel > 0)
-                RoundRectRenderer.fill(g, sbx, y, sbx+sbw, y+ITEM_H, UiFeedback.Family.ROW.radius,
-                    ChatBubbleTheme.alphaBlend(c.sidebarItemHover(), Math.round(255 * alpha * hoverTabLevel)));
+        RoundRectRenderer.card(g, sbx, y, sbx+sbw, y+ITEM_H, UiTokens.SURFACE_RADIUS,
+                feedback.conversation(c, "public", isPublic, hoverTab, alpha));
         drawIcon(g, publicIcon, UiTokens.SECTION, y + UiTokens.LG, UiFeedback.TARGET, alpha);
         int nameX = ComposerLayout.NAME_OFFSET;
         String publicLabel = Component.translatable("e33chat.sidebar.public").getString();
@@ -111,25 +97,26 @@ public final class ChatSidebar {
             String preview = ChatMessageStore.singleLine(latestPub.content().getString());
             UiLabel.draw(g, preview, DesktopLabels.Style.META, nameX, y + ComposerLayout.PREVIEW_CENTER, previewMaxW, muted, false);
         }
-        y += ITEM_H + UiTokens.XS;
+        y += ITEM_H + ComposerLayout.ROW_GAP;
 
-        int newMaxScroll = maxScroll;
+        int newMaxScroll = 0;
         if (mc.player != null && mc.player.connection != null) {
             var players = new ArrayList<>(mc.player.connection.getOnlinePlayers());
             String selfName = mc.player.getName().getString();
             String filter = searchBox.getValue().toLowerCase().trim();
 
             int startY = y;
-            int visibleBottom = msgBottom > 0 ? msgBottom : 300;
+            int visibleBottom = screenH;
             int totalH = 0;
             for (var info : players) {
                 String name = info.getProfile().getName();
                 if (name.equals(selfName)) continue;
                 if (ChatBubbleConfig.isSidebarHidden(name)) continue;
                 if (!filter.isEmpty() && !name.toLowerCase().contains(filter)) continue;
-                totalH += ITEM_H + UiTokens.XS;
+                totalH += ITEM_H + ComposerLayout.ROW_GAP;
             }
 
+            if (visibleBottom <= startY) return 0;
             if (totalH == 0) {
 
                 String noPlayers = Component.translatable("e33chat.sidebar.no_players").getString();
@@ -151,15 +138,10 @@ public final class ChatSidebar {
 
                     if (scrollY + ITEM_H > startY && scrollY < visibleBottom) {
                         boolean sel = name.equals(whisperPartner);
-                        boolean hoverRow = mouseX >= 0 && mouseX < WIDTH
+                        boolean hoverRow = mouseY >= startY && mouseY < visibleBottom && mouseX >= 0 && mouseX < WIDTH
                             && mouseY >= scrollY && mouseY < scrollY + ITEM_H;
-                        if (sel)
-                            RoundRectRenderer.fill(g, sbx, scrollY, sbx+sbw, scrollY+ITEM_H, UiFeedback.Family.ROW.radius,
-                    ChatBubbleTheme.alphaBlend(c.sidebarItemSelected(), Math.round(255 * alpha)));
-                        float hoverRowLevel = feedback.level("player:" + name, UiFeedback.Family.ROW, hoverRow && !sel, false);
-                            if (!sel && hoverRowLevel > 0)
-                                RoundRectRenderer.fill(g, sbx, scrollY, sbx+sbw, scrollY+ITEM_H, UiFeedback.Family.ROW.radius,
-                    ChatBubbleTheme.alphaBlend(c.sidebarItemHover(), Math.round(255 * alpha * hoverRowLevel)));
+                        RoundRectRenderer.card(g, sbx, scrollY, sbx+sbw, scrollY+ITEM_H, UiTokens.SURFACE_RADIUS,
+                                feedback.conversation(c, "player:" + name, sel, hoverRow, alpha));
 
                         ResourceLocation skin = SkinResolver.getSkin(info.getProfile().getId(), name);
                         drawPlayerHead(g, skin, 10, scrollY + UiTokens.LG, 16, 18, alpha);
@@ -181,7 +163,7 @@ public final class ChatSidebar {
                             drawIcon(g, privateTipIcon, tipX, tipY, 16, alpha);
                         }
                     }
-                    scrollY += ITEM_H + UiTokens.XS;
+                    scrollY += ITEM_H + ComposerLayout.ROW_GAP;
                 }
                 g.disableScissor();
             }

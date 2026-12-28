@@ -130,6 +130,7 @@ public class ChatBubbleClientSetup implements ClientModInitializer {
         // 2.4.10 group chat: announce the mod on join (server routes group chat
         // as payloads + pushes the group directory); reset state on disconnect.
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+            com.niuqu.e33chat.render.PanelBackground.ensureLoaded();
             com.niuqu.e33chat.chat.GroupChannelState.reset();
             com.niuqu.e33chat.store.ChatMessageStore.clearSeenPlayers();
             com.niuqu.e33chat.network.ClientHelloPayload.send();
@@ -159,6 +160,7 @@ public class ChatBubbleClientSetup implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            com.niuqu.e33chat.config.AnnouncementScreen.check(client);
             ImageLoader.tick();
             com.niuqu.e33chat.image.AnimatedImageLoader.tick();
             // 纹理全部走 drawTexture(Identifier) 懒加载（getTexture 自动 new ResourceTexture），F3+T 重载后自动重读资源包新 PNG
@@ -207,6 +209,11 @@ public class ChatBubbleClientSetup implements ClientModInitializer {
                 }
                 @Override
                 public void reload(ResourceManager manager) {
+                    var emoji = new com.niuqu.e33chat.render.EmojiResources();
+                    manager.findResources("emoji", id -> id.getNamespace().equals("modernui"))
+                            .forEach((id, resource) -> emoji.add(id.getPath(), resource::getInputStream));
+                    emoji.apply();
+                    com.niuqu.e33chat.render.UiLabel.clear();
                     RoundRectRenderer.resetShader();
                     // A reload can change the chat font's glyph metrics; the height
                     // cache keys on this generation to drop stale entries.

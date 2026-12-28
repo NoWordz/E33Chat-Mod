@@ -102,6 +102,7 @@ public class ChatBubbleClientListener {
 
     @SubscribeEvent
     public void onLoggingIn(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingIn event) {
+        com.niuqu.e33chat.render.PanelBackground.ensureLoaded();
         // Fresh server = fresh group state; then announce the mod so the
         // server routes group chat as packets and pushes the group directory.
         com.niuqu.e33chat.chat.GroupChannelState.reset();
@@ -124,6 +125,7 @@ public class ChatBubbleClientListener {
         com.niuqu.e33chat.image.ImageLoader.tick();
         com.niuqu.e33chat.image.AnimatedImageLoader.tick();
         Minecraft mc = Minecraft.getInstance();
+        com.niuqu.e33chat.config.AnnouncementScreen.check(mc);
         String key;
         if (mc.level == null || mc.player == null) {
             key = null;

@@ -26,15 +26,25 @@ final class GlassField extends DesktopField {
         setBordered(false);
     }
 
+    private String hint;
+    GlassField hint(String text) {
+        hint = text;
+        return this;
+    }
+
     @Override public void renderWidget(GuiGraphics g, int mx, int my, float delta) {
         int x = getX()-UiTokens.SM, y = getY(), end = getX()+getWidth()+UiTokens.SM;
         var c = colors == null ? ChatBubbleConfig.THEME.get().colors() : colors.get();
         setTextColor(c.textPrimary());
         float level = hover.sample(UiFeedback.Family.FIELD, isHovered(), isFocused(), net.minecraft.Util.getMillis(), com.niuqu.e33chat.config.ChatBubbleConfig.ANIMATION_ENABLED.get());
         int radius = UiFeedback.Family.FIELD.radius;
-        RoundRectRenderer.control(g, x, y, end, y+getHeight(), radius,
-                isFocused() ? ChatBubbleTheme.ACCENT : UiFeedback.tint(c.divider(), c.sidebarItemSelected(), level));
+        RoundRectRenderer.card(g, x, y, end, y+getHeight(), radius,
+                isFocused() ? c.focusRing() : UiFeedback.tint(c.divider(), c.focusRing(), level));
         RoundRectRenderer.fill(g, x+UiTokens.HAIRLINE, y+UiTokens.HAIRLINE, end-UiTokens.HAIRLINE, y+getHeight()-UiTokens.HAIRLINE, radius-1, c.field(level));
-        paintLine(g, mx, my, delta, y + getHeight()/2, c);
+        if (hint != null && !isFocused() && getValue().isEmpty()) {
+            UiLabel.draw(g, hint, DesktopLabels.Style.META, getX(), y + getHeight()/2, getWidth(), c.textMuted(), false);
+        } else {
+            paintLine(g, mx, my, delta, y + getHeight()/2, c);
+        }
     }
 }

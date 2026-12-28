@@ -5,6 +5,13 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class UiViewportTest {
+    @Test void defaultUsesFourPixelsPerUnit() {
+        var viewport = UiViewport.fit(1920, 1080, 3, UiViewport.DEFAULT_PERCENT);
+        assertEquals(480, viewport.width());
+        assertEquals(270, viewport.height());
+        assertEquals("4x", UiViewport.multiplier(UiViewport.DEFAULT_PERCENT));
+    }
+
     @Test void editorRoundTripsSavedZoomIndependentlyOfGameScale() {
         for (int saved = 75; saved <= 200; saved++)
             assertEquals(saved, UiViewport.percent(UiViewport.multiplier(saved)));
