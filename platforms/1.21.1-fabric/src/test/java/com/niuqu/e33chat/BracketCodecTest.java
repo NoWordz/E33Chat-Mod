@@ -14,6 +14,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BracketCodecTest implements com.niuqu.e33chat.TextCodecFixture {
 
+    @Test void splitTagsPreserveInterleavedTextAndPlaceholderOrder() {
+        var input = Text.literal("left[[CIC").append(Text.literal("ode,url=https://a.com/a.png]]middle[[E33Emote,url=https://a.com/b.png]]right"));
+        var result = BracketCodec.parse(input);
+        assertEquals(2, result.images().size());
+        assertTrue(result.images().get(1).emote());
+        assertEquals(List.of("left", "middle", "right"), result.blocks().stream().map(Text::getString).toList());
+        assertFalse(BracketCodec.toPlaceholderText(input).getString().contains("[["));
+    }
+
     @Test
     void cicodeTagIsParsed() {
         ParseResult r = BracketCodec.parse(Text.literal("hi [[CICode,url=https://a.com/x.png]] there"));

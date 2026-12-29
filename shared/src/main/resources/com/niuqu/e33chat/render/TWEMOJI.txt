@@ -1,4 +1,0 @@
-Twemoji v16.0.1 by Twitter, Inc. and other contributors (fork by jdecked and contributors)
-https://github.com/jdecked/twemoji/tree/v16.0.1
-Creative Commons Attribution 4.0 International https://creativecommons.org/licenses/by/4.0/
-64px PNGs from emoji-datasource-twitter 16.0.0, selected and repackaged for E33Chat.

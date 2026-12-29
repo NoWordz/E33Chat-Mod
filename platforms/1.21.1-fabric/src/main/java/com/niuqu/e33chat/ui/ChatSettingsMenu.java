@@ -17,7 +17,6 @@ import net.minecraft.util.Identifier;
 import java.util.function.Function;
 
 public class ChatSettingsMenu {
-    private static final int W = 132;
     private static final int ROW_H = UiFeedback.MENU_ROW;
     private static final int COUNT = 3;
     /** Row index of the clear-history item. */
@@ -42,8 +41,18 @@ public class ChatSettingsMenu {
     private boolean clearArmed;
     private long clearArmedAt;
 
-    public static ComposerLayout.Box bounds(int panelX, int panelW, int barTop) {
-        return ComposerLayout.popup(panelX, panelW, barTop, W, COUNT * ROW_H + UiTokens.LG);
+    private String[] labels() {
+        return new String[] {
+            Text.translatable("e33chat.menu.search").getString(),
+            Text.translatable("e33chat.menu.quick_chat").getString(),
+            Text.translatable(clearArmed
+                ? "e33chat.menu.clear_confirm" : "e33chat.menu.clear_history").getString()
+        };
+    }
+
+    public ComposerLayout.Box bounds(int panelX, int panelW, int barTop) {
+        int width = ComposerLayout.menuWidth(panelW, label -> UiLabel.labelWidth(label, DesktopLabels.Style.LABEL), labels());
+        return ComposerLayout.popup(panelX, panelW, barTop, width, COUNT * ROW_H + UiTokens.LG);
     }
 
     private void requestClose() {
@@ -75,12 +84,7 @@ public class ChatSettingsMenu {
             iconTex.apply("search"), iconTex.apply("quick_chat"),
             iconTex.apply("trash")
         };
-        String[] labels = {
-            Text.translatable("e33chat.menu.search").getString(),
-            Text.translatable("e33chat.menu.quick_chat").getString(),
-            Text.translatable(clearArmed
-                ? "e33chat.menu.clear_confirm" : "e33chat.menu.clear_history").getString()
-        };
+        String[] labels = labels();
 
         for (int i = 0; i < COUNT; i++) {
             int ry = py + UiTokens.SM + i * ROW_H;
@@ -89,13 +93,16 @@ public class ChatSettingsMenu {
             boolean armed = i == CLEAR_ROW && clearArmed;
             float level = feedback.level("tools." + i, UiFeedback.Family.ROW, hover, false);
             if (armed || level > 0) com.niuqu.e33chat.render.RoundRectRenderer.inset(g,
-                    px+UiTokens.SM, ry, px+w-UiTokens.SM, ry+ROW_H, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, UiTokens.SM),
+                    px+UiTokens.SM, ry, px+w-UiTokens.SM, ry+ROW_H, UiFeedback.Family.ROW.radius,
                     armed ? ChatBubbleTheme.fade(c.dangerSurface(level), alpha) : c.popupItem(false, level, alpha));
             ChatBubbleScreen.drawTextureIconAlpha(g, icons[i], px + UiTokens.MD, ry + (ROW_H-UiFeedback.ICON)/2, UiFeedback.ICON, alpha);
             int maxTextW = w - UiTokens.MENU_TEXT_RESERVE;
             int color = clearArmed && i == CLEAR_ROW
                 ? ChatBubbleTheme.alphaBlend(c.dangerText(c.dangerSurface(level)), a255)
                 : ChatBubbleTheme.alphaBlend(c.textPrimary(), a255);
+            if (hover && alpha >= .99f && UiLabel.labelWidth(labels[i], DesktopLabels.Style.LABEL) > maxTextW) {
+                feedback.clippedMenuLabel(labels[i]);
+            }
             UiLabel.draw(g, labels[i], DesktopLabels.Style.LABEL, px + UiTokens.MENU_LABEL, ry + ROW_H / 2, maxTextW, color, false);
         }
     }

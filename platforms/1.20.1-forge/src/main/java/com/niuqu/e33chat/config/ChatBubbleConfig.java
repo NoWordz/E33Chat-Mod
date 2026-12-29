@@ -34,7 +34,7 @@ public class ChatBubbleConfig {
     public static final ForgeConfigSpec.IntValue TIME_SEPARATOR_MINUTES;
     public static final ForgeConfigSpec.ConfigValue<String> OWN_BUBBLE_COLOR;
     public static final ForgeConfigSpec.ConfigValue<String> OTHER_BUBBLE_COLOR;
-    public static final ForgeConfigSpec.IntValue BUBBLE_CORNER_RADIUS;
+    public static final ForgeConfigSpec.IntValue BUBBLE_CORNER_RADIUS, UI_RADIUS;
     public static final ForgeConfigSpec.IntValue MESSAGE_GAP;
     public static final ForgeConfigSpec.IntValue BUBBLE_SIZE;
     public static final ForgeConfigSpec.IntValue AVATAR_SIZE;
@@ -42,13 +42,13 @@ public class ChatBubbleConfig {
     public static final ForgeConfigSpec.ConfigValue<String> OWN_TEXT_COLOR;
     public static final ForgeConfigSpec.ConfigValue<String> OTHER_TEXT_COLOR;
     public static final ForgeConfigSpec.ConfigValue<List<? extends String>> QUICK_CHAT_PHRASES;
-    public static final ForgeConfigSpec.IntValue PANEL_WIDTH, UI_SCALE;
+    public static final ForgeConfigSpec.IntValue PANEL_WIDTH, SIDEBAR_WIDTH, UI_SCALE;
     public static final ForgeConfigSpec.BooleanValue PANEL_FULLSCREEN;
     public static final ForgeConfigSpec.BooleanValue TWELVE_HOUR;
     public static final ForgeConfigSpec.BooleanValue BLUR_ENABLED;
     public static final ForgeConfigSpec.IntValue PANEL_OPACITY;
     public static final ForgeConfigSpec.IntValue BLUR_STRENGTH;
-    public static final ForgeConfigSpec.IntValue CARD_OPACITY;
+    public static final ForgeConfigSpec.IntValue CARD_OPACITY, CHROME_OPACITY, POPUP_OPACITY, CONTROL_OPACITY, RAIL_OPACITY;
     public static final ForgeConfigSpec.EnumValue<GlassMode> GLASS_MODE;
     public static final ForgeConfigSpec.ConfigValue<String> PANEL_BG_IMAGE;
     public static final ForgeConfigSpec.IntValue PANEL_BG_OPACITY;
@@ -84,6 +84,33 @@ public class ChatBubbleConfig {
     public static final ForgeConfigSpec.EnumValue<AnimationStyle> BANNER_ANIM_STYLE;
     public static final ForgeConfigSpec.EnumValue<AnimationStyle> POPUP_ANIM_STYLE;
     public static final ForgeConfigSpec.EnumValue<AnimationStyle> MESSAGE_ANIM_STYLE;
+    public static GlassMode.Layers layers() {
+        return GlassMode.Layers.percent(PANEL_OPACITY.get(), CHROME_OPACITY.get(), POPUP_OPACITY.get(),
+                CONTROL_OPACITY.get(), RAIL_OPACITY.get());
+    }
+
+    public static boolean migrateLayers() {
+        GlassMode template = GLASS_MODE.get();
+        boolean changed = false;
+        if (CHROME_OPACITY.get() < 0) {
+            CHROME_OPACITY.set(Math.round(template.chrome * 100));
+            changed = true;
+        }
+        if (POPUP_OPACITY.get() < 0) {
+            POPUP_OPACITY.set(Math.round(template.popup * 100));
+            changed = true;
+        }
+        if (CONTROL_OPACITY.get() < 0) {
+            CONTROL_OPACITY.set(Math.round(template.control * 100));
+            changed = true;
+        }
+        if (RAIL_OPACITY.get() < 0) {
+            RAIL_OPACITY.set(Math.round(template.rail * 100));
+            changed = true;
+        }
+        return changed;
+    }
+
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
 
@@ -113,12 +140,12 @@ public class ChatBubbleConfig {
         HUD_ICON_X = builder
             .comment("HUD chat icon horizontal offset from the left edge in px")
             .translation("e33chat.config.hud_icon_x")
-            .defineInRange("hud_icon_x", 3, 0, 400);
+            .defineInRange("hud_icon_x", 6, 0, 400);
 
         HUD_ICON_Y = builder
             .comment("HUD chat icon distance from the bottom edge in px")
             .translation("e33chat.config.hud_icon_y")
-            .defineInRange("hud_icon_y", 20, 0, 400);
+            .defineInRange("hud_icon_y", 6, 0, 400);
 
         ANIMATION_ENABLED = builder
             .comment("Chat screen open/close animation")
@@ -131,6 +158,8 @@ public class ChatBubbleConfig {
             .define("debug_log", false);
 
         UI_SCALE = builder.translation("e33chat.config.ui_scale").defineInRange("ui_scale", UiViewport.DEFAULT_PERCENT, 75, 200);
+        SIDEBAR_WIDTH = builder.defineInRange("sidebar_width", 112, 88, Integer.MAX_VALUE);
+        UI_RADIUS = builder.translation("e33chat.config.ui_radius").defineInRange("ui_radius", 10, 0, 30);
         PANEL_WIDTH = builder
             .comment("Chat panel width in physical screen pixels (400-1600, independent of GUI scale and aspect ratio)")
             .translation("e33chat.config.panel_width")
@@ -148,8 +177,13 @@ public class ChatBubbleConfig {
             .define("blur_enabled", true);
 
         GLASS_MODE = builder.translation("e33chat.config.glass").defineEnum("glass_mode", GlassMode.DEFAULT);
+        // -1 identifies a missing value in pre-layer configs until the loading event.
+        CHROME_OPACITY = builder.translation("e33chat.config.chrome_opacity").defineInRange("chrome_opacity", -1, -1, 100);
+        POPUP_OPACITY = builder.translation("e33chat.config.popup_opacity").defineInRange("popup_opacity", -1, -1, 100);
+        CONTROL_OPACITY = builder.translation("e33chat.config.control_opacity").defineInRange("control_opacity", -1, -1, 100);
+        RAIL_OPACITY = builder.translation("e33chat.config.rail_opacity").defineInRange("rail_opacity", -1, -1, 100);
         CARD_OPACITY = builder.translation("e33chat.config.card_opacity").defineInRange("card_opacity", 90, 70, 100);
-        BLUR_STRENGTH = builder.translation("e33chat.config.blur_strength").defineInRange("blur_strength", 100, 0, 300);
+        BLUR_STRENGTH = builder.translation("e33chat.config.blur_strength").defineInRange("blur_strength", 300, 0, 300);
         PANEL_OPACITY = builder
             .comment("Chat panel background opacity percentage (0-100). 0 = fully transparent, 100 = fully opaque")
             .translation("e33chat.config.panel_opacity")
@@ -261,9 +295,9 @@ public class ChatBubbleConfig {
             .define("other_color", "#4A4A4A");
 
         BUBBLE_CORNER_RADIUS = builder
-            .comment("Bubble corner radius (0 = square, max 10)")
+            .comment("Bubble corner radius (0 = square, max 30)")
             .translation("e33chat.config.bubble_corner_radius")
-            .defineInRange("corner_radius", 4, 0, 10);
+            .defineInRange("corner_radius", 4, 0, 30);
 
         builder.pop();
         builder.push("appearance");
@@ -382,9 +416,9 @@ public class ChatBubbleConfig {
             .define("own_whisper_notify", false);
 
         BANNER_CORNER_RADIUS = builder
-            .comment("Banner corner radius (0 = square, max 10)")
+            .comment("Banner corner radius (0 = square, max 30)")
             .translation("e33chat.config.banner_corner_radius")
-            .defineInRange("banner_corner_radius", 6, 0, 10);
+            .defineInRange("banner_corner_radius", 6, 0, 30);
 
         BANNER_OPACITY = builder
             .comment("Notification banner opacity percentage (0-100). 0 = fully transparent, 100 = fully opaque")
@@ -422,7 +456,7 @@ public class ChatBubbleConfig {
             .defineEnum("popup_anim_style", AnimationStyle.FADE);
 
         MESSAGE_ANIM_STYLE = builder
-            .comment("New message bubble enter animation style (slide up + fade, staggered): SLIDE, FADE, ZOOM or NONE")
+            .comment("New message bubble enter animation style (staggered): SLIDE, FADE, ZOOM or NONE")
             .translation("e33chat.config.message_anim_style")
             .defineEnum("message_anim_style", AnimationStyle.FADE);
 

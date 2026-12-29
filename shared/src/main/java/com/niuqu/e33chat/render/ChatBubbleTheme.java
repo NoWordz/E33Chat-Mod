@@ -20,7 +20,7 @@ public enum ChatBubbleTheme {
     /** All card states are opaque material colors. The renderer applies glass once. */
     public record CardStates(int rest, int hover, int down, int current, int currentHover, int currentDown) {
         public int color(boolean selected, float level) {
-            if (level > 1) return selected ? currentDown : down;
+            if (level > 1) return UiFeedback.tint(selected ? currentHover : hover, selected ? currentDown : down, UiFeedback.pressHighlight(level));
             return selected ? UiFeedback.tint(current, currentHover, level) : UiFeedback.tint(rest, hover, level);
         }
     }
@@ -46,7 +46,7 @@ public enum ChatBubbleTheme {
         int sliderTrack, int switchOff, int scrim, CardStates cards
     ) {
         public int dangerSurface(float level) {
-            return UiFeedback.tint(popupBg, redDot, level > 1 ? .36f : .12f + .14f * level);
+            return UiFeedback.tint(popupBg, redDot, .12f + .14f * Math.min(1, level));
         }
         public int dangerText(int background) {
             int endpoint = luminance(background) > .179 ? 0xff000000 : 0xffffffff;
@@ -57,6 +57,10 @@ public enum ChatBubbleTheme {
             return endpoint;
         }
         /** Selection persists independently of the pointer entering or leaving a row. */
+        public int navigation(float selected, float hover, float alpha) {
+            if (hover == 0) return navigation(true, 0, alpha * selected);
+            return UiFeedback.tint(navigation(false, hover, alpha), navigation(true, hover, alpha), selected);
+        }
         public int navigation(boolean current, float hover, float alpha) {
             if (!current) return emphasis(sidebarItemHover, hover, alpha);
             return fade(cards.color(true, hover), alpha);
@@ -69,12 +73,13 @@ public enum ChatBubbleTheme {
                     : emphasis(popupHover, level, alpha);
         }
         public int emphasis(int color, float level, float alpha) {
-            if (level > 1f) color = UiFeedback.tint(color, bannerBar, .42f);
+            float pressure = UiFeedback.pressHighlight(level);
+            color = UiFeedback.highlight(UiFeedback.tint(color, bannerBar, .055f * pressure), .09f * pressure);
             return alphaBlend(color, Math.round(255 * alpha * Math.min(1, level)));
         }
         private int state(int rest, int hover, float level) {
             return level <= 1f ? UiFeedback.tint(rest, hover, level)
-                : UiFeedback.tint(hover, accentFill, .16f);
+                : UiFeedback.highlight(hover, .055f * UiFeedback.pressHighlight(level));
         }
         public int field(float level) { return cards.color(false, level); }
         public int editor(float level) {
@@ -87,9 +92,9 @@ public enum ChatBubbleTheme {
             return selected ? state(selection, sidebarItemSelected, level) : action(level);
         }
         public int action(float level) { return state(buttonBg, UiFeedback.tint(UiFeedback.tint(buttonBg, textPrimary, .09f), bannerBar, .07f), level); }
-        public int send(float level) { return UiFeedback.tint(accentFill, 0xff000000, .16f * level); }
+        public int send(float level) { return UiFeedback.highlight(accentFill, .055f * level); }
         public int switchTrack(float position, float level) {
-            return UiFeedback.tint(UiFeedback.tint(switchOff, accentFill, position), 0xff000000, .10f * level);
+            return UiFeedback.highlight(UiFeedback.tint(switchOff, accentFill, position), .09f * level);
         }
         public int outgoing(int configured) { return configured == ACCENT ? accentFill : configured; }
     }
@@ -115,8 +120,8 @@ public enum ChatBubbleTheme {
         int selectedHot = UiFeedback.tint(selected, accent, .23f);
         // Neutral hover follows the foreground, not the accent (navy on blue can disappear).
         int fieldHot = UiFeedback.tint(field, primary, light ? .105f : .13f);
-        int fieldDown = UiFeedback.tint(field, primary, light ? .19f : .195f);
-        int selectedDown = UiFeedback.tint(selected, light ? primary : shell, light ? .12f : .30f);
+        int fieldDown = UiFeedback.highlight(fieldHot, light ? .48f : .06f);
+        int selectedDown = UiFeedback.highlight(selectedHot, light ? .18f : .035f);
         var cards = new CardStates(field, fieldHot, fieldDown, selected, selectedHot, selectedDown);
         int active = UiFeedback.tint(overlay, accent, light ? .24f : .20f);
         int menuHover = UiFeedback.tint(overlay, primary, light ? .115f : .12f);
@@ -124,13 +129,13 @@ public enum ChatBubbleTheme {
         int secondary = legible(UiFeedback.tint(primary, base, .19f), primary, button, selected, selectedHot, selectedDown, fieldDown, shell);
         int muted = legible(UiFeedback.tint(primary, base, .36f), primary, button, selected, selectedHot, selectedDown, fieldDown, shell);
         int danger = light ? 0xffb52639 : 0xffff7886;
-        int incoming = UiFeedback.tint(base, primary, light ? .31f : .175f);
+        int incoming = UiFeedback.tint(base, primary, light ? .31f : .125f);
         int quote = UiFeedback.tint(base, primary, light ? .135f : .085f);
         int track = UiFeedback.tint(field, primary, .28f);
         int off = UiFeedback.tint(base, primary, light ? .45f : .32f);
         int chrome = alphaBlend(shell, UiFeedback.SIDEBAR_ALPHA);
         return new Colors(base, chrome, base, chrome, hover, selected, railEdge,
-            edge, field, primary, secondary, muted, secondary, muted,
+            edge, field, primary, secondary, muted, focus, muted,
             overlay, menuHover, primary, overlay, menuHover, primary, UiFeedback.tint(button, primary, .065f),
             focus, selected, alphaBlend(overlay, 248), primary,
             alphaBlend(primary, 90), alphaBlend(primary, 150), shell, UiFeedback.tint(shell, danger, .28f), primary,
@@ -153,7 +158,9 @@ public enum ChatBubbleTheme {
     private static int onWhite(int accent) {
         for (int step = 0; step <= 100; step++) {
             int fill = UiFeedback.tint(accent, 0xff000000, step / 100f);
-            if (contrast(0xffffffff, fill) >= 4.5) return fill;
+            // Reserve enough luminance for the brightest edge at peak pressure.
+            int peak = UiFeedback.highlight(UiFeedback.highlight(fill, .055f * 1.5f), ControlPaint.sheen(1.5f));
+            if (contrast(0xffffffff, peak) >= 4.5) return fill;
         }
         return 0xff000000;
     }

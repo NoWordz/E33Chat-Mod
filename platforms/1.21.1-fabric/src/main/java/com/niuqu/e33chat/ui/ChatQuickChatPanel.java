@@ -1,4 +1,5 @@
 package com.niuqu.e33chat.ui;
+import com.niuqu.e33chat.render.SmoothScrollPane;
 import com.niuqu.e33chat.render.UiTokens;
 import com.niuqu.e33chat.render.ComposerLayout;
 import com.niuqu.e33chat.render.UiFeedback;
@@ -15,7 +16,6 @@ import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
-import net.minecraft.util.math.MathHelper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,7 +27,8 @@ public class ChatQuickChatPanel {
 
     private final UiFeedback feedback = new UiFeedback();
     public boolean visible;
-    public int scrollOffset;
+    private final SmoothScrollPane pane = new SmoothScrollPane(net.minecraft.util.Util::getMeasuringTimeMs);
+    public void resetScroll() { pane.setOffset(0); }
 
     /** Screen 注入的关闭请求钩子（播放关闭动画，含输入框隐藏）；null 时直接隐藏（D07-6）。 */
     public Runnable closeRequest;
@@ -51,7 +52,7 @@ public class ChatQuickChatPanel {
         int a255 = (int) (255 * alpha);
         var phrases = ChatBubbleClientSetup.config().quickChatPhrases();
         int visiblePhrases = ComposerLayout.quickChatRows(phrases.size(), barTop);
-        scrollOffset = Math.max(0, Math.min(scrollOffset, phrases.size() - visiblePhrases));
+        pane.tick((phrases.size() - visiblePhrases) * ROW_H, com.niuqu.e33chat.ChatBubbleClientSetup.config().animationEnabled());
         int listH = visiblePhrases * ROW_H;
         int separatorH = visiblePhrases > 0 ? UiTokens.SM : 0;
         var box = bounds(panelX, panelW, barTop, visiblePhrases);
@@ -60,35 +61,26 @@ public class ChatQuickChatPanel {
         com.niuqu.e33chat.render.RoundRectRenderer.floatingPanel(g, px, py, W, panelH, c.popupBg(), alpha);
 
         int totalPhrases = phrases.size();
-        int phraseAreaRight = px + W - UiTokens.SM;
         boolean hasScrollbar = totalPhrases > visiblePhrases;
         int textMaxW = (hasScrollbar ? W - UiTokens.FRAME - UiTokens.SM : W - UiTokens.FRAME) - UiFeedback.ICON - UiTokens.XS;
         int hoverRight = hasScrollbar ? px + W - UiTokens.LG : px + W - UiTokens.SM;
-        if (hasScrollbar) {
-            int trackX = phraseAreaRight;
-            int trackTop = py + UiTokens.SM;
-            int trackBottom = py + UiTokens.SM + listH;
-            RoundRectRenderer.fill(g, trackX, trackTop, trackX+UiTokens.XS, trackBottom, UiTokens.SCROLL_RADIUS, ChatBubbleTheme.alphaBlend(c.divider(), a255));
-            int thumbH = Math.max(6, listH * visiblePhrases / totalPhrases);
-            int maxScrollOff = totalPhrases - visiblePhrases;
-            int travelRange = listH - thumbH;
-            int thumbY = trackTop + (maxScrollOff > 0 ? scrollOffset * travelRange / maxScrollOff : 0);
-            RoundRectRenderer.fill(g, trackX, thumbY, trackX+UiTokens.XS, thumbY+thumbH, UiTokens.SCROLL_RADIUS, ChatBubbleTheme.fade(c.scrollbar(), alpha));
-        }
-
         int listY = py + UiTokens.SM;
-        int startIdx = scrollOffset;
-        int endIdx = Math.min(startIdx + visiblePhrases, phrases.size());
+        RoundRectRenderer.popupThumb(g, px + W - UiTokens.SM, listY, listH, pane.offset(),
+                totalPhrases * ROW_H - listH, ChatBubbleTheme.fade(c.scrollbar(), alpha));
+        boolean insideList = mouseY >= listY && mouseY < listY + listH;
+        RoundRectRenderer.clip(g, px, listY, px + W, listY + listH);
+        int startIdx = pane.offset() / ROW_H;
+        int endIdx = Math.min(startIdx + visiblePhrases + 1, phrases.size());
         for (int i = startIdx; i < endIdx; i++) {
             String phrase = phrases.get(i);
-            int rowY = listY + (i - startIdx) * ROW_H;
+            int rowY = listY + i * ROW_H - pane.offset();
             int delX = hoverRight - UiFeedback.ICON - UiTokens.edge(ROW_H, UiFeedback.ICON);
             int delY = rowY + (ROW_H-UiTokens.XL)/2;
-            boolean hoverDel = mouseX >= delX && mouseX < delX + UiTokens.XL && mouseY >= delY && mouseY < delY + UiTokens.XL;
-            boolean hover = !hoverDel && mouseX >= px + UiTokens.SM && mouseX < hoverRight
+            boolean hoverDel = insideList && mouseX >= delX && mouseX < delX + UiTokens.XL && mouseY >= delY && mouseY < delY + UiTokens.XL;
+            boolean hover = insideList && !hoverDel && mouseX >= px + UiTokens.SM && mouseX < hoverRight
                 && mouseY >= rowY && mouseY < rowY + ROW_H;
             float level = feedback.level(i, UiFeedback.Family.ROW, hover, false);
-            RoundRectRenderer.inset(g, px+UiTokens.SM, rowY, hoverRight, rowY+ROW_H, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, UiTokens.SM),
+            RoundRectRenderer.inset(g, px+UiTokens.SM, rowY, hoverRight, rowY+ROW_H, UiFeedback.Family.ROW.radius,
                     c.emphasis(c.popupHover(), level, alpha));
             UiLabel.draw(g, phrase, Style.META, px+7, rowY+ROW_H/2, textMaxW, ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
             float close = feedback.level(-1-i, UiFeedback.Family.TOOL, hoverDel, false);
@@ -96,23 +88,24 @@ public class ChatQuickChatPanel {
             RoundRectRenderer.inset(g, delX, delY, delX+UiTokens.XL, delY+UiTokens.XL, UiFeedback.Family.TOOL.radius,
                     c.emphasis(deleteBg, close, alpha));
             RoundRectRenderer.inset(g, delX+UiTokens.XS, delY+UiTokens.XS, delX+UiTokens.SECTION, delY+UiTokens.SECTION, -com.niuqu.e33chat.render.SvgIcons.id("close"),
-                    ChatBubbleTheme.alphaBlend(hoverDel ? c.dangerText(deleteBg) : c.textSecondary(), a255));
+                    ChatBubbleTheme.fade(hoverDel ? c.dangerText(deleteBg) : c.textSecondary(), alpha * (hover || hoverDel ? 1f : .55f)));
         }
 
+        g.disableScissor();
         int inputY = py + UiTokens.SM + listH + separatorH;
         int inputX = px + UiTokens.SM;
         int inputW = W - UiTokens.LG;
-        int inputH = UiFeedback.MENU_ROW;
+        int inputH = ComposerLayout.FIELD;
         boolean hoverInput = mouseX >= inputX && mouseX < inputX + inputW
             && mouseY >= inputY && mouseY < inputY + inputH;
-        com.niuqu.e33chat.render.RoundRectRenderer.card(g, inputX, inputY, inputX + inputW, inputY + inputH, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, UiTokens.SM),
-            ChatBubbleTheme.fade(c.field(feedback.level("edit", UiFeedback.Family.FIELD, hoverInput, input.isFocused())), alpha));
+        com.niuqu.e33chat.render.RoundRectRenderer.field(g, inputX, inputY, inputW, inputH, c,
+                feedback.level("edit", UiFeedback.Family.FIELD, hoverInput, input.isFocused()), alpha);
         if (input.getText().isEmpty() && !input.isFocused())
             UiLabel.draw(g, Text.translatable("e33chat.quick_chat.placeholder").getString(), Style.META,
-                    inputX+UiTokens.TIGHT, inputY+inputH/2, inputW-UiTokens.MD, ChatBubbleTheme.alphaBlend(c.textMuted(), a255), false);
+                    inputX+UiTokens.MD, inputY+inputH/2, inputW-UiTokens.MD, ChatBubbleTheme.alphaBlend(c.textMuted(), a255), false);
 
-        input.setX(inputX + UiTokens.XS);
-        input.setWidth(inputW - UiTokens.SM);
+        input.setX(inputX + UiTokens.MD);
+        input.setWidth(inputW - 2*UiTokens.MD);
         input.setY(inputY + UiTokens.MD);
         input.setHeight(inputH - UiTokens.LG);
         input.setVisible(true);
@@ -128,7 +121,7 @@ public class ChatQuickChatPanel {
         int px = box.x(), py = box.y(), W = box.w(), panelH = box.h();
         int inputX = px + UiTokens.SM;
         int inputY = py + UiTokens.SM + listH + separatorH;
-        return mx >= inputX && mx < inputX + W - UiTokens.LG && my >= inputY && my < inputY + UiFeedback.MENU_ROW;
+        return mx >= inputX && mx < inputX + W - UiTokens.LG && my >= inputY && my < inputY + ComposerLayout.FIELD;
     }
 
     public int handleClick(int mx, int my,
@@ -138,7 +131,6 @@ public class ChatQuickChatPanel {
         if (!visible) return -1;
         var phrases = ChatBubbleClientSetup.config().quickChatPhrases();
         int visiblePhrases = ComposerLayout.quickChatRows(phrases.size(), barTop);
-        scrollOffset = Math.max(0, Math.min(scrollOffset, phrases.size() - visiblePhrases));
         int listH = visiblePhrases * ROW_H;
         int separatorH = visiblePhrases > 0 ? UiTokens.SM : 0;
         var box = bounds(panelX, panelW, barTop, visiblePhrases);
@@ -151,17 +143,18 @@ public class ChatQuickChatPanel {
 
         int hoverRight = phrases.size() > visiblePhrases ? px + W - UiTokens.LG : px + W - UiTokens.SM;
         int listY = py + UiTokens.SM;
-        int startIdx = scrollOffset;
-        int endIdx = Math.min(startIdx + visiblePhrases, phrases.size());
+        if (my < listY || my >= listY + listH) return input.mouseClicked(mx, my, 0) ? -2 : -1;
+        int startIdx = pane.offset() / ROW_H;
+        int endIdx = Math.min(startIdx + visiblePhrases + 1, phrases.size());
         for (int i = startIdx; i < endIdx; i++) {
-            int rowY = listY + (i - startIdx) * ROW_H;
+            int rowY = listY + i * ROW_H - pane.offset();
             int delX = hoverRight - UiFeedback.ICON - UiTokens.edge(ROW_H, UiFeedback.ICON);
             int delY = rowY + (ROW_H-UiTokens.XL)/2;
             if (mx >= delX && mx < delX + UiTokens.XL && my >= delY && my < delY + UiTokens.XL) {
                 var list = new ArrayList<>(phrases);
                 list.remove(i);
                 ChatBubbleClientSetup.saveConfig(ChatBubbleClientSetup.config().withQuickChatPhrases(list));
-                scrollOffset = Math.min(scrollOffset, Math.max(0, list.size() - visiblePhrases));
+                pane.setOffset(Math.min(pane.offset(), (list.size() - visiblePhrases) * ROW_H));
                 return -1;
             }
             if (mx >= px + UiTokens.SM && mx < hoverRight
@@ -172,14 +165,12 @@ public class ChatQuickChatPanel {
             }
         }
 
-        if (input.mouseClicked(mx, my, 0))
-            return -2;
         return -1;
     }
 
     public void handleScroll(double scrollY, int barTop) {
         var phrases = ChatBubbleClientSetup.config().quickChatPhrases();
         int maxScroll = phrases.size() - ComposerLayout.quickChatRows(phrases.size(), barTop);
-        scrollOffset = MathHelper.clamp(scrollOffset - (int) Math.copySign(Math.ceil(Math.abs(scrollY)), scrollY), 0, maxScroll);
+        pane.wheel(scrollY, ROW_H, maxScroll * ROW_H, 120);
     }
 }

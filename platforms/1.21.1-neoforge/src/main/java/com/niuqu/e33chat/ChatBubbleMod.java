@@ -89,6 +89,7 @@ public class ChatBubbleMod {
             ChatServerListener.broadcastServerConfig();
         } else if (config.getType() == ModConfig.Type.CLIENT) {
             clientConfig = config;
+            if (ChatBubbleConfig.migrateLayers()) saveClientConfig();
         }
     }
 }

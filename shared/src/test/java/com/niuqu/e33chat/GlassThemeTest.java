@@ -2,16 +2,20 @@ package com.niuqu.e33chat;
 
 import com.niuqu.e33chat.render.ChatBubbleTheme;
 import com.niuqu.e33chat.render.GlassMode;
+import com.niuqu.e33chat.render.ControlPaint;
+import com.niuqu.e33chat.render.ComposerLayout;
+import com.niuqu.e33chat.render.UiFeedback;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GlassThemeTest {
     @Test void shellListAndCanvasHaveDifferentCoverage() {
         for (var mode : GlassMode.values()) {
-            float list = mode.chromeAlpha(com.niuqu.e33chat.render.UiFeedback.SIDEBAR_ALPHA) / 255f;
-            float canvas = list + (1-list)*mode.conversationLayer(.8f);
-            assertTrue(list < mode.rail && list < canvas);
-            assertNotEquals(mode.rail, canvas, .005f);
+            var layers = mode.layers();
+            assertEquals(mode.key(), layers.key());
+            assertTrue(layers.chrome() < layers.rail());
+            assertNotEquals(layers.rail(), layers.canvas(), .005f);
+            assertNotEquals(layers.chrome(), layers.canvas(), .005f);
         }
         for (var theme : ChatBubbleTheme.values()) {
             var c = theme.colors();
@@ -59,10 +63,20 @@ class GlassThemeTest {
         }
     }
 
+    @Test void manualOpacityOverridesEveryTemplate() {
+        var custom = GlassMode.Layers.percent(0, 25, 56, 75, 100);
+        assertEquals("e33chat.config.glass.custom", custom.key());
+        assertEquals(0, custom.content(0xffffffff) >>> 24);
+        assertEquals(64, custom.chromeAlpha());
+        assertEquals(.56f, custom.popup());
+        assertEquals(.75f, custom.control());
+        assertEquals(1f, custom.rail());
+        assertEquals(GlassMode.FULL.key(), GlassMode.Layers.percent(80, 72, 96, 90, 89).key());
+    }
+
     @Test void glassCompositesOnceAndLightBubblesStayDistinct() {
         for (var mode : new GlassMode[]{GlassMode.HALF, GlassMode.FULL}) {
-            float shell = mode.chromeAlpha(243) / 255f;
-            float combined = shell + (1-shell) * mode.conversationLayer(.8f);
+            float combined = (mode.layers().content(0xffffffff) >>> 24) / 255f;
             assertEquals(mode == GlassMode.HALF ? .9f : .8f, combined, .003f);
         }
         for (var theme : ChatBubbleTheme.values()) if (theme.light()) {
@@ -73,22 +87,22 @@ class GlassThemeTest {
     }
 
     @Test void glassIsScopedAndPreservesSurfaceHierarchyAcrossThemes() {
-        var previous = GlassMode.HALF.enter();
+        var previous = GlassMode.HALF.layers().enter();
         try {
-            var outer = GlassMode.FULL.enter();
+            var outer = GlassMode.FULL.layers().enter();
             try {
                 for (var theme : ChatBubbleTheme.values()) {
                     int bg = theme.colors().panelBg();
-                    assertEquals(bg, GlassMode.DEFAULT.content(bg));
+                    assertEquals(bg, GlassMode.Layers.percent(100, 0, 0, 0, 0).content(bg));
                     assertTrue((GlassMode.current().content(bg) >>> 24) < (outer.content(bg) >>> 24));
                     assertTrue((outer.content(bg) >>> 24) < (bg >>> 24));
                     assertEquals(bg & 0xffffff, GlassMode.current().content(bg) & 0xffffff);
-                    assertTrue(GlassMode.current().popup > GlassMode.current().control);
+                    assertTrue(GlassMode.current().popup() > GlassMode.current().control());
                 }
             } finally { GlassMode.restore(outer); }
-            assertEquals(GlassMode.HALF, GlassMode.current());
+            assertEquals(GlassMode.HALF.layers(), GlassMode.current());
         } finally { GlassMode.restore(previous); }
-        assertEquals(GlassMode.DEFAULT, GlassMode.current());
+        assertEquals(GlassMode.DEFAULT.layers(), GlassMode.current());
     }
 
     @Test void familiesShareChromeButKeepInputAndActionsDistinct() {
@@ -191,5 +205,29 @@ class GlassThemeTest {
             assertTrue(ChatBubbleTheme.contrast(c.textMuted(), c.sidebarItemSelected()) >= 4.5);
             assertTrue(ChatBubbleTheme.contrast(c.textPrimary(), c.inputBg()) >= 4.5);
         }
+    }
+
+    @Test void transparentFieldClearsFaceShadowAndEditor() {
+        var outer = new ComposerLayout.Box(0, 0, 100, 22);
+        var fills = new java.util.ArrayList<Integer>();
+        ControlPaint.field((g, l, t, r, b, radius, color) -> fills.add(color >>> 24), null,
+                outer, outer.inset(3), ChatBubbleTheme.values()[0].colors(), 1, 1, 0, 10);
+        assertEquals(java.util.List.of(0, 0, 0), fills);
+    }
+
+    @Test void presetCyclesFromDisplayedValues() {
+        assertEquals(GlassMode.FULL, GlassMode.HALF.layers().nextPreset(GlassMode.DEFAULT));
+        assertEquals(GlassMode.HALF, GlassMode.Layers.percent(15, 20, 30, 40, 50).nextPreset(GlassMode.HALF));
+    }
+
+    @Test void sliderStartsAtValueAndReversesWithoutJump() {
+        var track = new UiFeedback.Track();
+        assertEquals(.25f, track.position(.25f, 0, true));
+        assertEquals(.25f, track.position(1, 10, true));
+        float moving = track.position(1, 50, true);
+        assertTrue(moving > .25f && moving < 1);
+        assertEquals(moving, track.position(0, 50, true));
+        assertEquals(0, track.position(0, 200, true));
+        assertEquals(1, track.position(1, 201, false));
     }
 }

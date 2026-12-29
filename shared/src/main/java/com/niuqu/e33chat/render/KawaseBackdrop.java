@@ -9,7 +9,7 @@ public final class KawaseBackdrop {
     private static final int[] textures = new int[2], targets = new int[2];
     private static int capacityW, capacityH, program, vao, step, limit;
     private static boolean failed;
-    private static final String VERTEX = """
+    static final String VERTEX = """
         #version 150
         void main() {
             vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
@@ -33,7 +33,7 @@ public final class KawaseBackdrop {
         }
         """;
 
-    private static void attach(int type, String source) {
+    static void attach(int program, int type, String source) {
         int shader = glCreateShader(type);
         try {
             glShaderSource(shader, source);
@@ -46,8 +46,8 @@ public final class KawaseBackdrop {
     private static void ensure(int w, int h) {
         if (program == 0) {
             program = glCreateProgram();
-            attach(GL_VERTEX_SHADER, VERTEX);
-            attach(GL_FRAGMENT_SHADER, FRAGMENT);
+            attach(program, GL_VERTEX_SHADER, VERTEX);
+            attach(program, GL_FRAGMENT_SHADER, FRAGMENT);
             glLinkProgram(program);
             if (glGetProgrami(program, GL_LINK_STATUS) == 0) throw new IllegalStateException(glGetProgramInfoLog(program));
             step = glGetUniformLocation(program, "spacing");

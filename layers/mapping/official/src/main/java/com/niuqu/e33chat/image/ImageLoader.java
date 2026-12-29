@@ -93,27 +93,41 @@ public final class ImageLoader {
 
     public static void setEnabled(boolean e) {
         enabled = e;
-        if (!e) {
-            Minecraft.getInstance().execute(() -> {
-                TextureManager tm = Minecraft.getInstance().getTextureManager();
-                for (String u : CACHE.keySet()) {
-                    tm.release(ResourceLocation.fromNamespaceAndPath("e33chat", "img/" + hash(u)));
+        if (!e) resetAll();
+    }
+
+    public static void resetAll() {
+        Minecraft.getInstance().execute(() -> {
+            TextureManager tm = Minecraft.getInstance().getTextureManager();
+            synchronized (PENDING) { PENDING.clear(); }
+            synchronized (LRU) {
+                LRU.clear();
+                for (ImageEntry entry : CACHE.values()) {
+                    if (entry.textureId() != null) tm.release(entry.textureId());
                 }
                 CACHE.clear();
-                LRU.clear();
-                PENDING.clear();
-            });
-        }
+            }
+            VERSION.incrementAndGet();
+        });
     }
 
     /** Main entry: returns the entry, kicking off the load if unseen. */
+    /** Measurement must neither fetch nor promote off-screen images. */
+    public static ImageEntry peek(String url) {
+        return CACHE.get(url);
+    }
+
     public static ImageEntry getOrLoad(String url) {
+        return getOrLoad(url, false);
+    }
+
+    public static ImageEntry getOrLoad(String url, boolean retry) {
         if (!enabled) return null;
         ImageEntry entry = CACHE.get(url);
         if (entry == null) {
             entry = CACHE.computeIfAbsent(url, ImageLoader::startLoad);
         } else if (entry.state() == ImageEntry.State.FAILED
-                && System.currentTimeMillis() - entry.failedAtMillis() > FAILED_RETRY_MS) {
+                && (retry || System.currentTimeMillis() - entry.failedAtMillis() > FAILED_RETRY_MS)) {
             // Transient failures (DNS hiccup, slow server) should not poison the
             // cache forever — retry after a quiet period. Replacing the entry
             // atomically keeps concurrent renders from seeing a half-built one.
@@ -231,15 +245,15 @@ public final class ImageLoader {
         while (true) {
             ImageEntry next;
             synchronized (PENDING) {
-                if (PENDING.isEmpty()) return;
                 next = PENDING.peekFirst();
+                if (next == null) return;
+                if (next.state() != ImageEntry.State.LOADING || CACHE.get(next.url()) != next) {
+                    PENDING.removeFirst();
+                    continue;
+                }
+                if (!tryAcquireSlot()) return;
+                PENDING.removeFirst();
             }
-            if (next.state() != ImageEntry.State.LOADING) {
-                synchronized (PENDING) { PENDING.removeFirst(); }
-                continue;
-            }
-            if (!tryAcquireSlot()) return;
-            synchronized (PENDING) { PENDING.removeFirst(); }
             launchFetch(next.url(), next);
         }
     }
@@ -277,7 +291,7 @@ public final class ImageLoader {
             } else {
                 HttpResponse<byte[]> resp = CLIENT.send(
                     HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS)).build(),
-                    HttpResponse.BodyHandlers.ofByteArray());
+                    info -> new BoundedImageBodySubscriber(MAX_RECEIVE_BYTES));
                 t1 = System.currentTimeMillis();
                 if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
                     entry.markFailed("http " + resp.statusCode());
@@ -322,7 +336,7 @@ public final class ImageLoader {
             final RasterImageDecoder.DecodedImage uploadImage = decoded;
             // Upload on the render thread, then flip state.
             Minecraft.getInstance().execute(() -> {
-                if (entry.state() != ImageEntry.State.LOADING) {
+                if (CACHE.get(url) != entry || entry.state() != ImageEntry.State.LOADING) {
                     uploadImage.image().close();
                     LOGGER.info("[e33chat] image upload SKIPPED (state {}) for {}", entry.state(), url);
                     return;
@@ -354,7 +368,7 @@ public final class ImageLoader {
     }
 
     private static String hash(String url) {
-        return Integer.toHexString(url.hashCode());
+        return java.util.UUID.nameUUIDFromBytes(url.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
     }
 
     /** Package-private hooks for unit tests. */

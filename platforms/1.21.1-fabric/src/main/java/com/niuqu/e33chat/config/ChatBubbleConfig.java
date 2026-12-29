@@ -20,7 +20,7 @@ public record ChatBubbleConfig(
     boolean chatHistoryEnabled,
     int historyRetentionDays,
     int timeSeparatorMinutes,
-    int panelWidth, int uiScale,
+    int panelWidth, int sidebarWidth, Integer uiRadius, int uiScale,
     boolean panelFullscreen,
     boolean twelveHour,
     int bubbleCornerRadius,
@@ -78,13 +78,21 @@ public record ChatBubbleConfig(
     @SerializedName("panel_bg_crop") String panelBgCrop,
     @SerializedName("glass_mode") GlassMode glassMode,
     @SerializedName("blur_strength") Integer blurStrength,
-    @SerializedName("card_opacity") Integer cardOpacity
+    @SerializedName("card_opacity") Integer cardOpacity,
+    @SerializedName("chrome_opacity") Integer chromeOpacity,
+    @SerializedName("popup_opacity") Integer popupOpacity,
+    @SerializedName("control_opacity") Integer controlOpacity,
+    @SerializedName("rail_opacity") Integer railOpacity
 ) {
+    public GlassMode.Layers layers() {
+        return GlassMode.Layers.percent(panelOpacity, chromeOpacity, popupOpacity, controlOpacity, railOpacity);
+    }
+
     public static ChatBubbleConfig defaults() {
         return new ChatBubbleConfig(
-            true, "dark", true, false, 3, 20, true,
+            true, "dark", true, false, 6, 6, true,
             false, true,
-            false, 0, 5, 1000, UiViewport.DEFAULT_PERCENT, false, false, 4,
+            false, 0, 5, 1000, 112, 10, UiViewport.DEFAULT_PERCENT, false, false, 4,
             "#1E90FF", "#4A4A4A", "#FFFFFF", "#FFFFFF",
             false, false, true, false, true, false,
             List.of(), List.of(), List.of(),
@@ -94,7 +102,7 @@ public record ChatBubbleConfig(
             true, true,
             null, null, null, null,
             6, 20, false, false, 100, 9,
-            "", 100, 100, null, GlassMode.DEFAULT, 100, 90
+            "", 100, 100, null, GlassMode.DEFAULT, 300, 90, 92, 100, 90, 100
         );
     }
 
@@ -109,29 +117,46 @@ public record ChatBubbleConfig(
         }
     }
 
-    public ChatBubbleConfig withTheme(String theme) {
+    public ChatBubbleConfig withSidebarWidth(int sidebarWidth) {
+        return withWidths(panelWidth, sidebarWidth, panelFullscreen);
+    }
+
+    public ChatBubbleConfig withWidths(int panelWidth, int sidebarWidth, boolean panelFullscreen) {
         return new ChatBubbleConfig(enabled, theme, redDotEnabled, hideChatIcon, hudIconX, hudIconY, animationEnabled,
             systemChatAsBubble, antiSpam,
             chatHistoryEnabled, historyRetentionDays, timeSeparatorMinutes,
-            panelWidth, uiScale, panelFullscreen, twelveHour, bubbleCornerRadius, ownBubbleColor, otherBubbleColor, ownTextColor, otherTextColor,
+            panelWidth, sidebarWidth, uiRadius, uiScale, panelFullscreen, twelveHour, bubbleCornerRadius, ownBubbleColor, otherBubbleColor, ownTextColor, otherTextColor,
             soundPublic, soundSystem, soundWhisper, debugLog, preserveInput, colorCodes, sidebarHidePatterns, blockedPlayers, quickChatPhrases,
             mentionBannerEnabled, systemBannerEnabled, mentionBannerDuration, mentionSoundEnabled, mentionRequireAt, mentionWhisperBanner,
             blurEnabled, panelOpacity, soundVolume, ownMentionNotify, ownQuoteNotify, ownWhisperNotify, bannerCornerRadius, bannerOffsetX, bannerOffsetY, bannerMaxStack,
             panelAnimStyle, bannerAnimStyle, popupAnimStyle, messageAnimStyle, imageRenderEnabled, receiveImages,
             uploadUrl, uploadField, uploadExtra, uploadResponse, messageGap, avatarSize, hideRepeatedAvatars, closeChatOnSend, bannerOpacity, bubbleSize,
-            panelBgImage, panelBgOpacity, panelBgBrightness, panelBgCrop, glassMode, blurStrength, cardOpacity);
+            panelBgImage, panelBgOpacity, panelBgBrightness, panelBgCrop, glassMode, blurStrength, cardOpacity, chromeOpacity, popupOpacity, controlOpacity, railOpacity);
+    }
+
+    public ChatBubbleConfig withTheme(String theme) {
+        return new ChatBubbleConfig(enabled, theme, redDotEnabled, hideChatIcon, hudIconX, hudIconY, animationEnabled,
+            systemChatAsBubble, antiSpam,
+            chatHistoryEnabled, historyRetentionDays, timeSeparatorMinutes,
+            panelWidth, sidebarWidth, uiRadius, uiScale, panelFullscreen, twelveHour, bubbleCornerRadius, ownBubbleColor, otherBubbleColor, ownTextColor, otherTextColor,
+            soundPublic, soundSystem, soundWhisper, debugLog, preserveInput, colorCodes, sidebarHidePatterns, blockedPlayers, quickChatPhrases,
+            mentionBannerEnabled, systemBannerEnabled, mentionBannerDuration, mentionSoundEnabled, mentionRequireAt, mentionWhisperBanner,
+            blurEnabled, panelOpacity, soundVolume, ownMentionNotify, ownQuoteNotify, ownWhisperNotify, bannerCornerRadius, bannerOffsetX, bannerOffsetY, bannerMaxStack,
+            panelAnimStyle, bannerAnimStyle, popupAnimStyle, messageAnimStyle, imageRenderEnabled, receiveImages,
+            uploadUrl, uploadField, uploadExtra, uploadResponse, messageGap, avatarSize, hideRepeatedAvatars, closeChatOnSend, bannerOpacity, bubbleSize,
+            panelBgImage, panelBgOpacity, panelBgBrightness, panelBgCrop, glassMode, blurStrength, cardOpacity, chromeOpacity, popupOpacity, controlOpacity, railOpacity);
     }
 
     public ChatBubbleConfig withQuickChatPhrases(List<String> phrases) {
         return new ChatBubbleConfig(enabled, theme, redDotEnabled, hideChatIcon, hudIconX, hudIconY, animationEnabled,
             systemChatAsBubble, antiSpam,
             chatHistoryEnabled, historyRetentionDays, timeSeparatorMinutes,
-            panelWidth, uiScale, panelFullscreen, twelveHour, bubbleCornerRadius, ownBubbleColor, otherBubbleColor, ownTextColor, otherTextColor,
+            panelWidth, sidebarWidth, uiRadius, uiScale, panelFullscreen, twelveHour, bubbleCornerRadius, ownBubbleColor, otherBubbleColor, ownTextColor, otherTextColor,
             soundPublic, soundSystem, soundWhisper, debugLog, preserveInput, colorCodes, sidebarHidePatterns, blockedPlayers, phrases,
             mentionBannerEnabled, systemBannerEnabled, mentionBannerDuration, mentionSoundEnabled, mentionRequireAt, mentionWhisperBanner,
             blurEnabled, panelOpacity, soundVolume, ownMentionNotify, ownQuoteNotify, ownWhisperNotify, bannerCornerRadius, bannerOffsetX, bannerOffsetY, bannerMaxStack,
             panelAnimStyle, bannerAnimStyle, popupAnimStyle, messageAnimStyle, imageRenderEnabled, receiveImages,
-            uploadUrl, uploadField, uploadExtra, uploadResponse, messageGap, avatarSize, hideRepeatedAvatars, closeChatOnSend, bannerOpacity, bubbleSize, panelBgImage, panelBgOpacity, panelBgBrightness, panelBgCrop, glassMode, blurStrength, cardOpacity);
+            uploadUrl, uploadField, uploadExtra, uploadResponse, messageGap, avatarSize, hideRepeatedAvatars, closeChatOnSend, bannerOpacity, bubbleSize, panelBgImage, panelBgOpacity, panelBgBrightness, panelBgCrop, glassMode, blurStrength, cardOpacity, chromeOpacity, popupOpacity, controlOpacity, railOpacity);
     }
 
     /** Framing of the custom panel background; blank clears it back to centered. */
@@ -139,48 +164,48 @@ public record ChatBubbleConfig(
         return new ChatBubbleConfig(enabled, theme, redDotEnabled, hideChatIcon, hudIconX, hudIconY, animationEnabled,
             systemChatAsBubble, antiSpam,
             chatHistoryEnabled, historyRetentionDays, timeSeparatorMinutes,
-            panelWidth, uiScale, panelFullscreen, twelveHour, bubbleCornerRadius, ownBubbleColor, otherBubbleColor, ownTextColor, otherTextColor,
+            panelWidth, sidebarWidth, uiRadius, uiScale, panelFullscreen, twelveHour, bubbleCornerRadius, ownBubbleColor, otherBubbleColor, ownTextColor, otherTextColor,
             soundPublic, soundSystem, soundWhisper, debugLog, preserveInput, colorCodes, sidebarHidePatterns, blockedPlayers, quickChatPhrases,
             mentionBannerEnabled, systemBannerEnabled, mentionBannerDuration, mentionSoundEnabled, mentionRequireAt, mentionWhisperBanner,
             blurEnabled, panelOpacity, soundVolume, ownMentionNotify, ownQuoteNotify, ownWhisperNotify, bannerCornerRadius, bannerOffsetX, bannerOffsetY, bannerMaxStack,
             panelAnimStyle, bannerAnimStyle, popupAnimStyle, messageAnimStyle, imageRenderEnabled, receiveImages,
-            uploadUrl, uploadField, uploadExtra, uploadResponse, messageGap, avatarSize, hideRepeatedAvatars, closeChatOnSend, bannerOpacity, bubbleSize, image, panelBgOpacity, panelBgBrightness, panelBgCrop, glassMode, blurStrength, cardOpacity);
+            uploadUrl, uploadField, uploadExtra, uploadResponse, messageGap, avatarSize, hideRepeatedAvatars, closeChatOnSend, bannerOpacity, bubbleSize, image, panelBgOpacity, panelBgBrightness, panelBgCrop, glassMode, blurStrength, cardOpacity, chromeOpacity, popupOpacity, controlOpacity, railOpacity);
     }
 
     public ChatBubbleConfig withPanelBgCrop(String crop) {
         return new ChatBubbleConfig(enabled, theme, redDotEnabled, hideChatIcon, hudIconX, hudIconY, animationEnabled,
             systemChatAsBubble, antiSpam,
             chatHistoryEnabled, historyRetentionDays, timeSeparatorMinutes,
-            panelWidth, uiScale, panelFullscreen, twelveHour, bubbleCornerRadius, ownBubbleColor, otherBubbleColor, ownTextColor, otherTextColor,
+            panelWidth, sidebarWidth, uiRadius, uiScale, panelFullscreen, twelveHour, bubbleCornerRadius, ownBubbleColor, otherBubbleColor, ownTextColor, otherTextColor,
             soundPublic, soundSystem, soundWhisper, debugLog, preserveInput, colorCodes, sidebarHidePatterns, blockedPlayers, quickChatPhrases,
             mentionBannerEnabled, systemBannerEnabled, mentionBannerDuration, mentionSoundEnabled, mentionRequireAt, mentionWhisperBanner,
             blurEnabled, panelOpacity, soundVolume, ownMentionNotify, ownQuoteNotify, ownWhisperNotify, bannerCornerRadius, bannerOffsetX, bannerOffsetY, bannerMaxStack,
             panelAnimStyle, bannerAnimStyle, popupAnimStyle, messageAnimStyle, imageRenderEnabled, receiveImages,
-            uploadUrl, uploadField, uploadExtra, uploadResponse, messageGap, avatarSize, hideRepeatedAvatars, closeChatOnSend, bannerOpacity, bubbleSize, panelBgImage, panelBgOpacity, panelBgBrightness, crop, glassMode, blurStrength, cardOpacity);
+            uploadUrl, uploadField, uploadExtra, uploadResponse, messageGap, avatarSize, hideRepeatedAvatars, closeChatOnSend, bannerOpacity, bubbleSize, panelBgImage, panelBgOpacity, panelBgBrightness, crop, glassMode, blurStrength, cardOpacity, chromeOpacity, popupOpacity, controlOpacity, railOpacity);
     }
 
     public ChatBubbleConfig withSidebarHidePatterns(List<String> patterns) {
         return new ChatBubbleConfig(enabled, theme, redDotEnabled, hideChatIcon, hudIconX, hudIconY, animationEnabled,
             systemChatAsBubble, antiSpam,
             chatHistoryEnabled, historyRetentionDays, timeSeparatorMinutes,
-            panelWidth, uiScale, panelFullscreen, twelveHour, bubbleCornerRadius, ownBubbleColor, otherBubbleColor, ownTextColor, otherTextColor,
+            panelWidth, sidebarWidth, uiRadius, uiScale, panelFullscreen, twelveHour, bubbleCornerRadius, ownBubbleColor, otherBubbleColor, ownTextColor, otherTextColor,
             soundPublic, soundSystem, soundWhisper, debugLog, preserveInput, colorCodes, patterns, blockedPlayers, quickChatPhrases,
             mentionBannerEnabled, systemBannerEnabled, mentionBannerDuration, mentionSoundEnabled, mentionRequireAt, mentionWhisperBanner,
             blurEnabled, panelOpacity, soundVolume, ownMentionNotify, ownQuoteNotify, ownWhisperNotify, bannerCornerRadius, bannerOffsetX, bannerOffsetY, bannerMaxStack,
             panelAnimStyle, bannerAnimStyle, popupAnimStyle, messageAnimStyle, imageRenderEnabled, receiveImages,
-            uploadUrl, uploadField, uploadExtra, uploadResponse, messageGap, avatarSize, hideRepeatedAvatars, closeChatOnSend, bannerOpacity, bubbleSize, panelBgImage, panelBgOpacity, panelBgBrightness, panelBgCrop, glassMode, blurStrength, cardOpacity);
+            uploadUrl, uploadField, uploadExtra, uploadResponse, messageGap, avatarSize, hideRepeatedAvatars, closeChatOnSend, bannerOpacity, bubbleSize, panelBgImage, panelBgOpacity, panelBgBrightness, panelBgCrop, glassMode, blurStrength, cardOpacity, chromeOpacity, popupOpacity, controlOpacity, railOpacity);
     }
 
     public ChatBubbleConfig withBlockedPlayers(List<String> blocked) {
         return new ChatBubbleConfig(enabled, theme, redDotEnabled, hideChatIcon, hudIconX, hudIconY, animationEnabled,
             systemChatAsBubble, antiSpam,
             chatHistoryEnabled, historyRetentionDays, timeSeparatorMinutes,
-            panelWidth, uiScale, panelFullscreen, twelveHour, bubbleCornerRadius, ownBubbleColor, otherBubbleColor, ownTextColor, otherTextColor,
+            panelWidth, sidebarWidth, uiRadius, uiScale, panelFullscreen, twelveHour, bubbleCornerRadius, ownBubbleColor, otherBubbleColor, ownTextColor, otherTextColor,
             soundPublic, soundSystem, soundWhisper, debugLog, preserveInput, colorCodes, sidebarHidePatterns, blocked, quickChatPhrases,
             mentionBannerEnabled, systemBannerEnabled, mentionBannerDuration, mentionSoundEnabled, mentionRequireAt, mentionWhisperBanner,
             blurEnabled, panelOpacity, soundVolume, ownMentionNotify, ownQuoteNotify, ownWhisperNotify, bannerCornerRadius, bannerOffsetX, bannerOffsetY, bannerMaxStack,
             panelAnimStyle, bannerAnimStyle, popupAnimStyle, messageAnimStyle, imageRenderEnabled, receiveImages,
-            uploadUrl, uploadField, uploadExtra, uploadResponse, messageGap, avatarSize, hideRepeatedAvatars, closeChatOnSend, bannerOpacity, bubbleSize, panelBgImage, panelBgOpacity, panelBgBrightness, panelBgCrop, glassMode, blurStrength, cardOpacity);
+            uploadUrl, uploadField, uploadExtra, uploadResponse, messageGap, avatarSize, hideRepeatedAvatars, closeChatOnSend, bannerOpacity, bubbleSize, panelBgImage, panelBgOpacity, panelBgBrightness, panelBgCrop, glassMode, blurStrength, cardOpacity, chromeOpacity, popupOpacity, controlOpacity, railOpacity);
     }
 
     public boolean isSidebarHidden(String playerName) {

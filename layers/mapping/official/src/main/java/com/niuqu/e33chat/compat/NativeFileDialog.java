@@ -4,18 +4,33 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 
 import java.io.File;
+import org.lwjgl.glfw.GLFW;
 
 public final class NativeFileDialog {
     private static boolean open;
 
+    private static long suspendedWindow;
+
     private NativeFileDialog() {}
+
+    /** GLFW minimizes exclusive fullscreen on focus loss. Restore the original setting only after focus returns. */
+    public static void tick(long window) {
+        if (open || suspendedWindow == 0) return;
+        if (window != suspendedWindow) {
+            suspendedWindow = 0;
+        } else if (GLFW.glfwGetWindowAttrib(window, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE) {
+            GLFW.glfwSetWindowAttrib(window, GLFW.GLFW_AUTO_ICONIFY, GLFW.GLFW_TRUE);
+            suspendedWindow = 0;
+        }
+    }
 
     /** Opens a modal image picker; the result (or null on cancel) is delivered on the render thread. */
     public static void pickImage(java.util.function.Consumer<File> callback) {
         if (open) return;
         var mc = Minecraft.getInstance();
         var screen = mc.screen;
-        long owner = SystemImagePicker.owner(mc.getWindow().getWindow());
+        long window = mc.getWindow().getWindow();
+        long owner = SystemImagePicker.owner(window);
         String title = net.minecraft.network.chat.Component.translatable("e33chat.image.choose").getString();
         open = true;
         KeyMapping.releaseAll();
@@ -37,6 +52,16 @@ public final class NativeFileDialog {
             });
         }, "e33chat-file-dialog");
         t.setDaemon(true);
-        t.start();
+        if (GLFW.glfwGetWindowAttrib(window, GLFW.GLFW_AUTO_ICONIFY) == GLFW.GLFW_TRUE) {
+            GLFW.glfwSetWindowAttrib(window, GLFW.GLFW_AUTO_ICONIFY, GLFW.GLFW_FALSE);
+            suspendedWindow = window;
+        }
+        try {
+            t.start();
+        } catch (RuntimeException | Error failure) {
+            open = false;
+            tick(window);
+            throw failure;
+        }
     }
 }

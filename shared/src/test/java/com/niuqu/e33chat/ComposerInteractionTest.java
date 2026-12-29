@@ -15,9 +15,10 @@ class ComposerInteractionTest {
         assertTrue(slide.y(103) < 100); // Still on the row above the final boundary.
         var zoom = feedback.popup(AnimationStyle.ZOOM, 100, 0, 960, 540);
         assertEquals(480, zoom.x(480), .001);
-        assertEquals(270, zoom.y(270), .001);
+        assertEquals(slide, zoom);
+        assertEquals(270, zoom.y(270 + zoom.dy()), .001);
         assertEquals(140, zoom.x(480 + (140 - 480) * zoom.scale()), .001);
-        assertEquals(420, zoom.y(270 + (420 - 270) * zoom.scale()), .001);
+        assertEquals(420, zoom.y(420 + zoom.dy()), .001);
         feedback.frame(120, false);
         assertEquals(103, feedback.popup(AnimationStyle.SLIDE, 100, 0, 960, 540).y(103));
     }
@@ -112,12 +113,12 @@ class ComposerInteractionTest {
         var feedback = new UiFeedback();
         feedback.frame(150, true);
         float before = feedback.popupPhase(100, 0);
-        assertEquals(.25f, before);
+        assertEquals(50f / 190, before);
         assertEquals(before, feedback.popupPhase(100, 150));
         assertEquals(0f, feedback.popupPhase(150, 150));
-        feedback.frame(225, true);
+        feedback.frame(230, true);
         assertEquals(before / 2, feedback.popupPhase(100, 150));
-        feedback.frame(300, true);
+        feedback.frame(310, true);
         assertEquals(0f, feedback.popupPhase(100, 150));
     }
 
@@ -265,5 +266,49 @@ class ComposerInteractionTest {
         }
         assertEquals(0, com.niuqu.e33chat.render.UiTokens.innerRadius(0, 4));
         assertEquals(3, com.niuqu.e33chat.render.UiTokens.innerRadius(6, 3));
+    }
+
+    @Test void previewReversesAtItsCurrentPosition() {
+        var feedback = new UiFeedback();
+        feedback.frame(100, true);
+        assertEquals(12f, feedback.preview(AnimationStyle.SLIDE, 100, 0).dy());
+        feedback.frame(200, true);
+        var partial = feedback.preview(AnimationStyle.SLIDE, 100, 0);
+        assertEquals(12 * (1 - UiFeedback.rise(100f / 190)), partial.dy());
+        assertEquals(feedback.popup(AnimationStyle.SLIDE, 100, 0, 960, 540), partial);
+        assertEquals(partial, feedback.preview(AnimationStyle.SLIDE, 100, 200));
+        feedback.frame(350, true);
+        assertTrue(feedback.preview(AnimationStyle.SLIDE, 100, 200).dy() > partial.dy());
+        feedback.frame(400, true);
+        assertEquals(0f, feedback.preview(AnimationStyle.SLIDE, 100, 200).alpha());
+    }
+
+    @Test void unreadIconHasItsOwnSpaceAtMinimumWidth() {
+        int width = ComposerLayout.MIN_LIST;
+        assertEquals(6, ComposerLayout.NAME_OFFSET - ComposerLayout.HEAD_X - ComposerLayout.HEAD);
+        int end = ComposerLayout.NAME_OFFSET + ComposerLayout.nameWidth(width, true);
+        assertTrue(end < ComposerLayout.statusX(width));
+        assertEquals(ComposerLayout.HEAD_X, width - ComposerLayout.statusX(width) - ComposerLayout.STATUS);
+    }
+
+    @Test void stackedNotificationsStayInsideChatWhenTheyFit() {
+        var box = com.niuqu.e33chat.render.ComposerLayout.stackedBanner(350, 173, 347, 112, 119);
+        assertTrue(box.x() >= 173);
+        assertTrue(box.x() + box.w() <= 347);
+    }
+
+    @Test void menuTooltipResetsAfterLeavingTheRow() {
+        var feedback = new UiFeedback();
+        feedback.frame(0, true);
+        feedback.clippedMenuLabel("Long label");
+        assertNull(feedback.menuTooltip());
+        feedback.frame(350, true);
+        feedback.clippedMenuLabel("Long label");
+        assertEquals("Long label", feedback.menuTooltip());
+        feedback.frame(351, true);
+        assertNull(feedback.menuTooltip());
+        feedback.frame(400, true);
+        feedback.clippedMenuLabel("Long label");
+        assertNull(feedback.menuTooltip());
     }
 }

@@ -35,7 +35,7 @@ class ConfigManagerTest {
         // Build a config with explicit zero values via the full constructor.
         c = new ChatBubbleConfig(
             true, "dark", true, false, 0, 0, true, false, true,
-            false, 0, 5, 1000, 100, false, false, 4,
+            false, 0, 5, 1000, 112, 10, 100, false, false, 4,
             "#1E90FF", "#4A4A4A", "#FFFFFF", "#FFFFFF",
             false, false, true, false, true, false,
             java.util.List.of(), java.util.List.of(), java.util.List.of(),
@@ -45,13 +45,17 @@ class ConfigManagerTest {
             true, true,
             null, null, null, null,
             6, 20, true, false, 0, 100,
-            "", 63, 42, null, com.niuqu.e33chat.render.GlassMode.FULL, 300, 74);
+            "", 63, 42, null, com.niuqu.e33chat.render.GlassMode.FULL, 300, 74, null, 0, 42, 100);
         ConfigManager.save(p, c);
 
         ChatBubbleConfig loaded = ConfigManager.load(p);
         assertEquals(com.niuqu.e33chat.render.GlassMode.FULL, loaded.withTheme("navy").glassMode());
         assertEquals(42, loaded.withTheme("light").panelBgBrightness());
         assertEquals(63, loaded.panelBgOpacity());
+        assertEquals(72, loaded.chromeOpacity());
+        assertEquals(0, loaded.popupOpacity());
+        assertEquals(42, loaded.withTheme("light").controlOpacity());
+        assertEquals(100, loaded.railOpacity());
         assertEquals(74, loaded.withTheme("light").cardOpacity());
         assertEquals(300, loaded.withTheme("white").blurStrength());
         assertEquals(0, loaded.panelOpacity(), "panelOpacity 0 (fully transparent) must survive");
@@ -77,8 +81,8 @@ class ConfigManagerTest {
         assertEquals(4, loaded.bannerCornerRadius(), "missing corner radius falls back to default");
         assertEquals(4, loaded.mentionBannerDuration(), "missing duration falls back to default");
         assertFalse(loaded.closeChatOnSend(), "missing close_chat_on_send falls back to default (off)");
-        assertEquals(3, loaded.hudIconX(), "missing hud_icon_x falls back to default");
-        assertEquals(20, loaded.hudIconY(), "missing hud_icon_y falls back to default");
+        assertEquals(6, loaded.hudIconX(), "missing hud_icon_x falls back to default");
+        assertEquals(6, loaded.hudIconY(), "missing hud_icon_y falls back to default");
         assertEquals(100, loaded.bannerOpacity(), "missing banner opacity falls back to default 100");
         assertEquals(3, loaded.bannerMaxStack(), "missing banner max stack falls back to default 3");
     }

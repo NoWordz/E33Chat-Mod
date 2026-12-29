@@ -18,20 +18,6 @@ import com.niuqu.e33chat.chat.notification.MentionNotificationBanner;
 public class ChatBubbleHudOverlay {
 
     private static final int ICON_S = 16;
-    // private_tip.png 经像素解码测得：红点为 4x4 实心块、bbox=x[6..9]y[6..9]、居中。
-    // 故裁源只取这 4x4（SRC_*），nearest 整数倍放大到 TIP_DISP（4 的倍数才齐整，无台阶）。
-    private static final int SRC_U = 6;
-    private static final int SRC_V = 6;
-    private static final int SRC_S = 4;
-    private static final int TIP_DISP = 4;
-    private static ResourceLocation chatIconTex() {
-        String theme = ChatBubbleConfig.THEME.get().assets();
-        return ResourceLocation.fromNamespaceAndPath(ChatBubbleMod.MODID, "textures/gui/" + theme + "/chat_icon.png");
-    }
-
-    private static ChatBubbleTheme.Colors c() {
-        return Appearance.snapshot();
-    }
 
     public static void render(GuiGraphics g) {
         var viewport = hudViewport();
@@ -71,22 +57,15 @@ public class ChatBubbleHudOverlay {
         int screenH = viewport.height();
         int x = ChatBubbleConfig.HUD_ICON_X.get();
         int iconY = screenH - ICON_S - ChatBubbleConfig.HUD_ICON_Y.get();
-        int textY = iconY + ICON_S + UiTokens.HAIRLINE;
 
         // Chat bubble icon (hidden if hide_chat_icon enabled)
         if (!ChatBubbleConfig.HIDE_CHAT_ICON.get()) {
-            drawIcon(g, x, iconY);
-
-            if (ChatBubbleConfig.RED_DOT_ENABLED.get() && ChatMessageStore.getUnreadCount() > 0) {
-                double wave = Math.abs(Math.sin(System.currentTimeMillis() / 300.0)) * 3;
-                int tipX = x + ICON_S - TIP_DISP / 2;
-                int tipY = iconY - TIP_DISP / 2 + (int) wave;
-                drawScaledTip(g, tipX, tipY, TIP_DISP);
+            RoundRectRenderer.inset(g, x, iconY, x + ICON_S, iconY + ICON_S, -SvgIcons.id("chat_icon"), 0xffffffff);
+            if (!mc.options.keyChat.isUnbound()) {
+                int labelX = x + ICON_S + 4;
+                UiLabel.draw(g, keyName, DesktopLabels.Style.LABEL, labelX, iconY + ICON_S / 2,
+                        viewport.width() - labelX, 0xffffffff, false);
             }
-
-            // Keybind text below icon
-            String keyDisplay = "[" + keyName + "]";
-            UiLabel.centered(g, keyDisplay, x + ICON_S/2, textY+UiTokens.SM, ICON_S*3, 0xFFFFFFFF);
         }
 
         g.pose().popPose();
@@ -133,27 +112,8 @@ public class ChatBubbleHudOverlay {
         if (mc.screen != null) return false;
         int screenH = viewport.height();
         int iconY = screenH - ICON_S - ChatBubbleConfig.HUD_ICON_Y.get();
-        return mx >= ChatBubbleConfig.HUD_ICON_X.get() && mx <= ChatBubbleConfig.HUD_ICON_X.get() + ICON_S && my >= iconY && my <= iconY + ICON_S + mc.font.lineHeight + UiTokens.XS;
-    }
-
-
-    private static void drawIcon(GuiGraphics g, int x, int y) {
-        // getTexture 无缓存时自动 new SimpleTexture 懒加载（资源包可覆盖，F3+T 即时生效）
-        RenderSystem.setShaderTexture(0, chatIconTex());
-        RenderSystem.setShader(GameRenderer::getPositionTexShader);
-        RenderSystem.enableBlend();
-        com.niuqu.e33chat.texture.ColoredTextureRenderer.drawWithAlpha(g, chatIconTex(), x, y, ICON_S, ICON_S, 1f);
-        RenderSystem.disableBlend();
-    }
-
-    // 裁源放大绘制红点：源取 SRC_U/SRC_V 起的 SRC_S×SRC_S（红点 bbox），nearest 拉伸到 disp×disp。
-    // C 重载把“显示尺寸 disp”与“源尺寸 SRC_S”分开，UV=SRC_S/16 不越界，不会 wrap 碎裂。
-    private static void drawScaledTip(GuiGraphics g, int x, int y, int disp) {
-        ResourceLocation tex = ChatBubbleScreen.iconTex("private_tip");
-        RenderSystem.setShaderTexture(0, tex);
-        RenderSystem.setShader(GameRenderer::getPositionTexShader);
-        RenderSystem.enableBlend();
-        com.niuqu.e33chat.texture.ColoredTextureRenderer.drawWithAlpha(g, tex, x, y, disp, disp, 1f);
-        RenderSystem.disableBlend();
+        int x = ChatBubbleConfig.HUD_ICON_X.get();
+        int label = mc.options.keyChat.isUnbound() ? 0 : 4 + UiLabel.bodyWidth(mc.options.keyChat.getTranslatedKeyMessage().getString());
+        return mx >= x && mx < x + ICON_S + label && my >= iconY && my < iconY + ICON_S;
     }
 }

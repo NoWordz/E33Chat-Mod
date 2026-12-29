@@ -8,6 +8,36 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DesktopLabelsTest {
+    @Test void rasterScaleHandlesFractionalBubbleSizesAndMatrixNoise() {
+        assertEquals(3, DesktopLabels.rasterScale(3.0000002));
+        assertEquals(4, DesktopLabels.rasterScale(3.25));
+        assertEquals(7, DesktopLabels.rasterScale(4 * 14 / 9.0));
+    }
+
+    @org.junit.jupiter.api.BeforeEach void installPack() throws Exception {
+        var image = new BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) image.setRGB(x, y, 0xff1234ab);
+        var png = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image, "png", png);
+        var pack = new EmojiResources();
+        for (String id : new String[]{"1f469_200d_1f4bb", "1f1e8_1f1f3", "1f44d_1f3fd", "0031_20e3",
+                "1f468_200d_1f469_200d_1f467", "1f600", "2764", "2b50", "2615", "1f437", "00a9"}) {
+            pack.add("emoji/" + id + ".png", () -> new java.io.ByteArrayInputStream(png.toByteArray()));
+        }
+        pack.apply();
+    }
+
+    @org.junit.jupiter.api.AfterEach void clearPack() { new EmojiResources().apply(); }
+
+    @Test void noPackUsesFontsAndShipsNoEmojiArchive() {
+        clearPack();
+        assertNull(DesktopLabels.class.getResource("sequences.zip"));
+        assertFalse(DesktopLabels.composed("😀"));
+        assertFalse(DesktopLabels.composed("👩‍💻"));
+        var labels = new DesktopLabels<BufferedImage>(image -> image, image -> {});
+        assertNotNull(labels.get("A😀B", DesktopLabels.Style.BODY, 80, 4));
+    }
+
     @Test void composedEmojiKeepTheirColourAndOccupyOneEditorCell() {
         var labels = new DesktopLabels<BufferedImage>(image -> image, image -> {});
         for (String value : new String[]{"\ud83d\udc69\u200d\ud83d\udcbb", "\ud83c\udde8\ud83c\uddf3",

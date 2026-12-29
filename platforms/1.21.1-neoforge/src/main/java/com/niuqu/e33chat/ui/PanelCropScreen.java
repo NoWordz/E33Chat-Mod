@@ -18,6 +18,8 @@ import net.minecraft.resources.ResourceLocation;
 /** Resizable wallpaper frame in source image coordinates. */
 public class PanelCropScreen extends EcScreen {
 
+    @Override protected boolean usesBackdrop() { return false; }
+
     private static final int PAD = UiTokens.FRAME;
     private static final int BTN_H = 20;
     private int buttonWidth;
@@ -123,7 +125,7 @@ public class PanelCropScreen extends EcScreen {
 
     @Override
     public void renderContent(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        renderBackground(g, mouseX, mouseY, partialTick);
+        RoundRectRenderer.rect(g, 0, 0, width, height, Appearance.snapshot().configBg() | 0xff000000);
         ChatBubbleTheme.Colors c = Appearance.snapshot();
         RoundRectRenderer.floatingPanel(g, PAD/2, PAD/2, width-PAD, height-PAD, c.popupBg(), 1f);
 
@@ -131,9 +133,10 @@ public class PanelCropScreen extends EcScreen {
         if (tex != null && dispW > 0) {
             // The whole picture, unscaled by any crop: the point of the editor is
             // to see what is being left out.
-            ColoredTextureRenderer.drawWithAlpha(g, tex, imgX, imgY, dispW, dispH,
+            ColoredTextureRenderer.drawRegion(g, tex, imgX, imgY, dispW, dispH,
                 0f, 0f, PanelBackground.imageWidth(), PanelBackground.imageHeight(),
-                PanelBackground.imageWidth(), PanelBackground.imageHeight(), 1f);
+                PanelBackground.imageWidth(), PanelBackground.imageHeight(),
+                hasShiftDown() ? 1f : ChatBubbleConfig.PANEL_BG_OPACITY.get() / 100f, 0, hasShiftDown() ? 1f : ChatBubbleConfig.PANEL_BG_BRIGHTNESS.get() / 100f);
         } else {
             // Never leave the user staring at an empty screen: say why it is empty.
             String reason = PanelBackground.failed() ? "e33chat.crop.failed"

@@ -13,14 +13,13 @@ public record BodyText(OrderedText delegate, BodyLayout<Style> layout) implement
     public boolean accept(CharacterVisitor sink) { return delegate.accept(sink); }
 
     public static List<OrderedText> wrap(Text p, TextRenderer font, int width) {
-        return wrapLine(sink -> p.visit((style, text) -> {
-            for (int i = 0; i < text.length();) {
-                int cp = text.codePointAt(i);
-                if (!sink.accept(i, style, cp)) return java.util.Optional.of(false);
-                i += Character.charCount(cp);
-            }
-            return java.util.Optional.<Boolean>empty();
-        }, Style.EMPTY).orElse(true), width);
+        return wrapLine(sink -> {
+            var decoder = new LegacyRuns<Style>(sink::accept, (style, code) ->
+                    style.withExclusiveFormatting(net.minecraft.util.Formatting.byCode(code)));
+            return p.visit((style, text) -> decoder.append(style, text)
+                    ? java.util.Optional.<Boolean>empty() : java.util.Optional.of(false), Style.EMPTY)
+                    .orElse(true) && decoder.finish();
+        }, width);
     }
 
     public static BodyText desktop(OrderedText line) {
@@ -83,12 +82,7 @@ public record BodyText(OrderedText delegate, BodyLayout<Style> layout) implement
     }
 
     public void tooltip(DrawContext g, int x, int y, int ink, int background) {
-        draw(g, sink -> accept((i, style, cp) -> {
-            var color = style.getColor();
-            if (color != null && ChatBubbleTheme.contrast(color.getRgb(), background) < 4.5)
-                style = style.withColor(ink & 0xffffff);
-            return sink.accept(i, style, cp);
-        }), x, y, ink);
+        draw(g, this, x, y, ink);
     }
 
     public void draw(DrawContext g, OrderedText decorated, int x, int y, int color) {

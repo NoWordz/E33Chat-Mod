@@ -26,7 +26,7 @@ public final class ColoredTextureRenderer {
 
     public static void resetOverrides() { OVERRIDES.clear(); }
 
-    private static boolean overridden(ResourceLocation tex) {
+    public static boolean overridden(ResourceLocation tex) {
         return OVERRIDES.computeIfAbsent(tex, id -> net.minecraft.client.Minecraft.getInstance()
             .getResourceManager().getResourceStack(id).size() > 1);
     }
@@ -76,7 +76,7 @@ public final class ColoredTextureRenderer {
             RoundRectRenderer.fill(g, x, y, x+w, y+h, UiTokens.HAIRLINE_RADIUS, argb);
             return;
         }
-        float a = (argb >>> 24) / 255f;
+        float a = (argb >>> 24) / 255f * com.niuqu.e33chat.render.UiFeedback.opacity();
         float r = (argb >> 16 & 0xFF) / 255f;
         float gr = (argb >> 8 & 0xFF) / 255f;
         float b = (argb & 0xFF) / 255f;
@@ -98,9 +98,9 @@ public final class ColoredTextureRenderer {
     }
 
     public static <T> void drawGlyphs(GuiGraphics g, java.util.List<com.niuqu.e33chat.render.GlyphAtlas.Quad<T>> quads,
-                                      java.util.function.Function<T, ResourceLocation> id, int left, int top, int argb) {
+                                      java.util.function.Function<T, ResourceLocation> id, int left, int top, int argb, boolean shadow) {
         if (quads.isEmpty()) return;
-        float a = (argb >>> 24) / 255f;
+        float a = (argb >>> 24) / 255f * com.niuqu.e33chat.render.UiFeedback.opacity();
         float r = (argb >> 16 & 0xFF) / 255f;
         float gr = (argb >> 8 & 0xFF) / 255f;
         float b = (argb & 0xFF) / 255f;
@@ -111,19 +111,31 @@ public final class ColoredTextureRenderer {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         Matrix4f pose = g.pose().last().pose();
+        float gui = (float) net.minecraft.client.Minecraft.getInstance().getWindow().getGuiScale();
+        float pixelX = 1f / Math.max(.001f, gui * Math.abs(pose.m00()));
+        float pixelY = 1f / Math.max(.001f, gui * Math.abs(pose.m11()));
+        int shadowPixels = Math.max(1, Math.round(.55f / pixelY));
+        float originX = Math.round((left * pose.m00() + pose.m30()) * gui) * pixelX - pose.m30() * gui * pixelX;
+        float originY = Math.round((top * pose.m11() + pose.m31()) * gui) * pixelY - pose.m31() * gui * pixelY;
         try {
             for (int i = 0; i < quads.size();) {
                 T texture = quads.get(i).texture();
                 RenderSystem.setShaderTexture(0, id.apply(texture));
                 BufferBuilder bb = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-                do {
-                    var q = quads.get(i++);
-                    float x = left + q.x(), y = top + q.y();
-                    bb.addVertex(pose, x, y, 0).setUv(q.u0(), q.v0()).setColor(r, gr, b, a);
-                    bb.addVertex(pose, x, y + q.h(), 0).setUv(q.u0(), q.v1()).setColor(r, gr, b, a);
-                    bb.addVertex(pose, x + q.w(), y + q.h(), 0).setUv(q.u1(), q.v1()).setColor(r, gr, b, a);
-                    bb.addVertex(pose, x + q.w(), y, 0).setUv(q.u1(), q.v0()).setColor(r, gr, b, a);
-                } while (i < quads.size() && quads.get(i).texture() == texture);
+                int first = i;
+                while (i < quads.size() && quads.get(i).texture() == texture) i++;
+                for (int pass = shadow ? 0 : 1; pass <= 1; pass++) {
+                    float opacity = pass == 0 ? a * (r + gr + b > 1.5f ? .24f : .14f) : a;
+                    for (int index = first; index < i; index++) {
+                        var q = quads.get(index);
+                        float x = originX + (Math.round(q.x() / pixelX) + (1 - pass) * shadowPixels) * pixelX;
+                        float y = originY + (Math.round(q.y() / pixelY) + (1 - pass) * shadowPixels) * pixelY;
+                            bb.addVertex(pose, x, y, 0).setUv(q.u0(), q.v0()).setColor(r * pass, gr * pass, b * pass, opacity);
+                            bb.addVertex(pose, x, y + q.h(), 0).setUv(q.u0(), q.v1()).setColor(r * pass, gr * pass, b * pass, opacity);
+                            bb.addVertex(pose, x + q.w(), y + q.h(), 0).setUv(q.u1(), q.v1()).setColor(r * pass, gr * pass, b * pass, opacity);
+                            bb.addVertex(pose, x + q.w(), y, 0).setUv(q.u1(), q.v0()).setColor(r * pass, gr * pass, b * pass, opacity);
+                    }
+                }
                 BufferUploader.drawWithShader(bb.buildOrThrow());
             }
         } finally {

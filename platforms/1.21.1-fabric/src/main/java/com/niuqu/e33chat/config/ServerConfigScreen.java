@@ -576,8 +576,8 @@ public class ServerConfigScreen extends EcScreen {
         int w = SCROLLBAR_W;
         boolean hot = sbHovering((int)mx, (int)my, trackX, ty, th);
         float level = feedback.level(trackX, UiFeedback.Family.TOOL, hot, dragging);
-        RoundRectRenderer.fill(g, trackX, top, trackX+w, bot, w/2f, c().divider());
-        RoundRectRenderer.fill(g, trackX, ty, trackX+w, ty+th, w/2f, UiFeedback.tint(c().textMuted(), c().textPrimary(), level));
+        RoundRectRenderer.inset(g, trackX, top, trackX+w, bot, w/2f, c().divider());
+        RoundRectRenderer.inset(g, trackX, ty, trackX+w, ty+th, w/2f, UiFeedback.tint(c().textMuted(), c().textPrimary(), level));
     }
 
     private void drawTriangle(DrawContext g, int x, int y, boolean down, int color) {
@@ -649,11 +649,11 @@ public class ServerConfigScreen extends EcScreen {
     public boolean logicalScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
         if (mouseX < dividerX()) {
             if (calcTreeMaxScroll() <= 0) return false;
-            treePane.wheel(verticalAmount, calcTreeMaxScroll(), 120);
+            treePane.wheel(verticalAmount, CAT_ROW_H, calcTreeMaxScroll(), 120);
             return true;
         }
         if (calcMaxScroll() <= 0) return false;
-        rightPane.wheel(verticalAmount, calcMaxScroll(), 120);
+        rightPane.wheel(verticalAmount, ROW_H, calcMaxScroll(), 120);
         return true;
     }
 
@@ -687,12 +687,12 @@ public class ServerConfigScreen extends EcScreen {
 
     @Override
     public void renderContent(DrawContext g, int mouseX, int mouseY, float partialTick) {
-        RoundRectRenderer.floatingPanel(g, 4, 4, width-UiTokens.LG, height-UiTokens.LG, c().configBg(), GlassMode.current().chrome);
+        RoundRectRenderer.configPanel(g, 4, 4, width-UiTokens.LG, height-UiTokens.LG, c().configBg(), UiTokens.SURFACE_RADIUS);
         tickAnims();
         UiLabel.draw(g, title.getString(), DesktopLabels.Style.HEADING, CAT_X, 17, width-2*CAT_X, c().configTitle(), false);
         int top = START_Y - UiTokens.SM, bottom = viewBottom() + UiTokens.SM;
-        RoundRectRenderer.fill(g, CAT_X-UiTokens.SM, top, dividerX()-UiTokens.LG, bottom, UiTokens.SURFACE_RADIUS, GlassMode.current().surface(c().sidebarBg()));
-        RoundRectRenderer.fill(g, dividerX()-UiTokens.XS, top, width-UiTokens.SECTION, bottom, UiTokens.SURFACE_RADIUS, GlassMode.current().content(c().panelBg()));
+        RoundRectRenderer.inset(g, CAT_X-UiTokens.SM, top, dividerX()-UiTokens.LG, bottom, UiTokens.SURFACE_RADIUS, GlassMode.current().surface(c().sidebarBg()));
+        RoundRectRenderer.inset(g, dividerX()-UiTokens.XS, top, width-UiTokens.SECTION, bottom, UiTokens.SURFACE_RADIUS, GlassMode.current().content(c().panelBg()));
         String tooltipKey = null;
 
         // 左侧分类树（照抄客户端：选中高亮 + 左侧竖条，裁剪到视口）
@@ -732,7 +732,7 @@ public class ServerConfigScreen extends EcScreen {
                 }
                 boolean hot = !row.widgets().isEmpty() && mouseX >= optLabelX()-UiTokens.SM && mouseX < previewX() && mouseY >= y && mouseY < y+20;
                 float level = feedback.level(row, UiFeedback.Family.ROW, hot, false);
-                RoundRectRenderer.fill(g, optLabelX()-UiTokens.SM, y, previewX(), y+20, UiFeedback.Family.ROW.radius,
+                RoundRectRenderer.inset(g, optLabelX()-UiTokens.SM, y, previewX(), y+20, UiFeedback.Family.ROW.radius,
                         GlassMode.current().content(c().row(level)));
                 UiLabel.draw(g, row.label().getString(), DesktopLabels.Style.LABEL, optLabelX(), labelY+UiTokens.SM, end-optLabelX(), c().configLabel(), false);
                 if (row.tooltipKey() != null && y >= viewTop() && y + 20 <= viewBottom()

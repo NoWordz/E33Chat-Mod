@@ -19,23 +19,8 @@ import net.minecraft.util.Identifier;
 public class ChatBubbleHudOverlay {
 
     private static final int ICON_S = 16;
-    private static final int SRC_U = 6;
-    private static final int SRC_V = 6;
-    private static final int SRC_S = 4;
-    private static final int TIP_DISP = 4;
 
     private static ChatBubbleConfig cfg() { return ChatBubbleClientSetup.config(); }
-
-    private static Identifier chatIconTex() {
-        String theme = theme().assets();
-        return Identifier.of("e33chat", "textures/gui/" + theme + "/chat_icon.png");
-    }
-
-    private static ChatBubbleTheme theme() {
-        return ChatBubbleTheme.preset(cfg().theme());
-    }
-
-    private static ChatBubbleTheme.Colors c() { return Appearance.snapshot(); }
 
     public static void render(DrawContext g) {
         var viewport = hudViewport();
@@ -75,20 +60,14 @@ public class ChatBubbleHudOverlay {
         int screenH = viewport.height();
         int x = cfg().hudIconX();
         int iconY = screenH - ICON_S - cfg().hudIconY();
-        int textY = iconY + ICON_S + UiTokens.HAIRLINE;
 
         if (!cfg().hideChatIcon()) {
-            drawIcon(g, x, iconY);
-
-            if (cfg().redDotEnabled() && ChatMessageStore.getUnreadCount() > 0) {
-                double wave = Math.abs(Math.sin(System.currentTimeMillis() / 300.0)) * 3;
-                int tipX = x + ICON_S - TIP_DISP / 2;
-                int tipY = iconY - TIP_DISP / 2 + (int) wave;
-                drawScaledTip(g, tipX, tipY, TIP_DISP);
+            RoundRectRenderer.inset(g, x, iconY, x + ICON_S, iconY + ICON_S, -SvgIcons.id("chat_icon"), 0xffffffff);
+            if (!mc.options.chatKey.isUnbound()) {
+                int labelX = x + ICON_S + 4;
+                UiLabel.draw(g, keyName, DesktopLabels.Style.LABEL, labelX, iconY + ICON_S / 2,
+                        viewport.width() - labelX, 0xffffffff, false);
             }
-
-            String keyDisplay = "[" + keyName + "]";
-            UiLabel.centered(g, keyDisplay, x + ICON_S/2, textY+UiTokens.SM, ICON_S*3, 0xFFFFFFFF);
         }
 
         g.getMatrices().pop();
@@ -135,17 +114,8 @@ public class ChatBubbleHudOverlay {
         if (mc.currentScreen != null) return false;
         int screenH = viewport.height();
         int iconY = screenH - ICON_S - cfg().hudIconY();
-        return mx >= cfg().hudIconX() && mx <= cfg().hudIconX() + ICON_S && my >= iconY && my <= iconY + ICON_S + mc.textRenderer.fontHeight + UiTokens.XS;
-    }
-
-
-    private static void drawIcon(DrawContext g, int x, int y) {
-        // getTexture 无缓存时自动 new ResourceTexture 懒加载（资源包可覆盖，F3+T 即时生效）
-        com.niuqu.e33chat.texture.ColoredTextureRenderer.drawWithAlpha(g, chatIconTex(), x, y, ICON_S, ICON_S, 1f);
-    }
-
-    private static void drawScaledTip(DrawContext g, int x, int y, int disp) {
-        Identifier tex = ChatBubbleScreen.iconTex("private_tip");
-        com.niuqu.e33chat.texture.ColoredTextureRenderer.drawWithAlpha(g, tex, x, y, disp, disp, 1f);
+        int x = cfg().hudIconX();
+        int label = mc.options.chatKey.isUnbound() ? 0 : 4 + UiLabel.bodyWidth(mc.options.chatKey.getBoundKeyLocalizedText().getString());
+        return mx >= x && mx < x + ICON_S + label && my >= iconY && my < iconY + ICON_S;
     }
 }

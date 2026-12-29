@@ -150,10 +150,12 @@ public class ChatBubbleClientListener {
 
     @SubscribeEvent
     public void onLoggingOut(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+        com.niuqu.e33chat.render.UiLabel.clear();
         com.niuqu.e33chat.chat.GroupChannelState.reset();
         com.niuqu.e33chat.render.HudVisibility.reset();
         // Animated GIFs hold one GPU texture per frame; a new server must not
         // inherit the old one's texture set.
+        com.niuqu.e33chat.image.ImageLoader.resetAll();
         com.niuqu.e33chat.image.AnimatedImageLoader.resetAll();
     }
 
@@ -162,6 +164,7 @@ public class ChatBubbleClientListener {
         com.niuqu.e33chat.image.ImageLoader.tick();
         com.niuqu.e33chat.image.AnimatedImageLoader.tick();
         Minecraft mc = Minecraft.getInstance();
+        com.niuqu.e33chat.compat.NativeFileDialog.tick(mc.getWindow().getWindow());
         com.niuqu.e33chat.config.AnnouncementScreen.check(mc);
         String key;
         if (mc.level == null || mc.player == null) {

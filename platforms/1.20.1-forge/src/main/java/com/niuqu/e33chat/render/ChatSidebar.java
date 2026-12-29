@@ -20,46 +20,10 @@ import java.util.*;
 
 public final class ChatSidebar {
 
-    public static final int WIDTH = ComposerLayout.LIST;
     private static final int ITEM_H = ComposerLayout.ROW;
     private static final int ICON_S = 20;
     private static final int SEARCH_H = ComposerLayout.SEARCH_HEIGHT;
     private ChatSidebar() {}
-
-    // ---- Hit testing (called from ChatBubbleScreen) ----
-
-    public static boolean handleMouseClicked(double mouseX, double mouseY,
-                                              String whisperPartner, Font font,
-                                              int screenX, boolean visible,
-                                              EditBox searchBox, int scrollOffset) {
-        if (!visible) return false;
-        int localX = (int)mouseX - screenX;
-        if (localX < 0 || localX >= WIDTH) return false;
-
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.player.connection == null) return false;
-
-        // Search box
-        if (mouseY >= ComposerLayout.SEARCH_Y && mouseY < ComposerLayout.SEARCH_Y + SEARCH_H) return true;
-        // Public tab
-        int y = ComposerLayout.SEARCH_Y + SEARCH_H + ComposerLayout.ROW_GAP;
-        if (mouseY >= y && mouseY < y + ITEM_H) return true;
-        // Player list
-        y += ITEM_H + ComposerLayout.ROW_GAP;
-        var players = new ArrayList<>(mc.player.connection.getOnlinePlayers());
-        String selfName = mc.player.getName().getString();
-        String filter = searchBox.getValue().toLowerCase().trim();
-        int scrollY = y - scrollOffset;
-        for (var info : players) {
-            String name = info.getProfile().getName();
-            if (name.equals(selfName)) continue;
-            if (ChatBubbleConfig.isSidebarHidden(name)) continue;
-            if (!filter.isEmpty() && !name.toLowerCase().contains(filter)) continue;
-            if (mouseY >= scrollY && mouseY < scrollY + ITEM_H) return true;
-            scrollY += ITEM_H + ComposerLayout.ROW_GAP;
-        }
-        return false;
-    }
 
     // ---- Rendering (called from ChatBubbleScreen) ----
 
@@ -68,67 +32,57 @@ public final class ChatSidebar {
                               String whisperPartner, ResourceLocation publicIcon,
                               ResourceLocation privateTipIcon,
                               EditBox searchBox, int scrollOffset, int prevMaxScroll, float alpha,
-                              int screenH, UiFeedback feedback) {
+                              int screenH, UiFeedback feedback, SidebarRows rows, int listWidth) {
         Minecraft mc = Minecraft.getInstance();
         int y = 2;
 
         // Search box
         int ink = ChatBubbleTheme.alphaBlend(c.textPrimary(), Math.round(255*alpha));
         int muted = ChatBubbleTheme.alphaBlend(c.textMuted(), Math.round(255*alpha));
-        UiLabel.draw(g, Component.translatable("e33chat.sidebar.chats").getString(), DesktopLabels.Style.HEADING,
-            9, ComposerLayout.HEADER_CENTER, ComposerLayout.LIST - 18, ink, false);
+        UiLabel.draw(g, Component.translatable(rows.contacts() ? "e33chat.sidebar.contacts" : "e33chat.sidebar.chats").getString(), DesktopLabels.Style.HEADING,
+            9, ComposerLayout.HEADER_CENTER, listWidth - 18, ink, false);
         int sbx = UiFeedback.INSET;
         int sby = ComposerLayout.SEARCH_Y;
-        int sbw = WIDTH - 2 * sbx;
+        int sbw = listWidth - 2 * sbx;
         boolean hoverSearch = mouseX >= sbx && mouseX < sbx + sbw
             && mouseY >= sby && mouseY < sby + SEARCH_H;
         float focus = feedback.level("filter", UiFeedback.Family.FIELD, hoverSearch, searchBox.isFocused());
-        RoundRectRenderer.card(g, sbx, sby, sbx+sbw, sby+SEARCH_H, UiTokens.SURFACE_RADIUS,
-                ChatBubbleTheme.fade(c.field(focus), alpha));
+        RoundRectRenderer.field(g, sbx, sby, sbw, SEARCH_H, c, focus, alpha);
         if (searchBox.getValue().isEmpty() && !searchBox.isFocused()) {
-            UiLabel.draw(g, Component.translatable("e33chat.sidebar.search").getString(), DesktopLabels.Style.LABEL,
-                sbx + UiTokens.SM, sby + 9, sbw - UiTokens.LG, muted, false);
+            UiLabel.draw(g, Component.translatable(rows.contacts() ? "e33chat.sidebar.search" : "e33chat.sidebar.search_chats").getString(), DesktopLabels.Style.LABEL,
+                sbx + UiTokens.MD, sby + ComposerLayout.FIELD/2, sbw - 2*UiTokens.MD, muted, false);
         }
         y = sby + SEARCH_H + ComposerLayout.ROW_GAP;
 
         // Public tab
-        boolean isPublic = whisperPartner == null;
-        boolean hoverTab = mouseX >= 0 && mouseX < WIDTH && mouseY >= y && mouseY < y + ITEM_H;
-        RoundRectRenderer.card(g, sbx, y, sbx+sbw, y+ITEM_H, UiTokens.SURFACE_RADIUS,
-                feedback.conversation(c, "public", isPublic, hoverTab, alpha));
-        drawIcon(g, publicIcon, UiTokens.SECTION, y + UiTokens.LG, UiFeedback.TARGET, alpha);
         int nameX = ComposerLayout.NAME_OFFSET;
-        String publicLabel = Component.translatable("e33chat.sidebar.public").getString();
-        UiLabel.draw(g, publicLabel, DesktopLabels.Style.LABEL, nameX, y + UiTokens.SECTION, sbw - nameX, ink, false);
-        ChatMessageStore.ChatMessage latestPub = ChatMessageStore.getLatestPublicMessage();
-        if (latestPub != null) {
-            int previewMaxW = WIDTH - nameX - UiTokens.SECTION;
-            String preview = ChatMessageStore.singleLine(latestPub.content().getString());
-            UiLabel.draw(g, preview, DesktopLabels.Style.META, nameX, y + ComposerLayout.PREVIEW_CENTER, previewMaxW, muted, false);
+        if (rows.world()) {
+            boolean isPublic = whisperPartner == null;
+            boolean hoverTab = mouseX >= 0 && mouseX < listWidth && mouseY >= y && mouseY < y + ITEM_H;
+            RoundRectRenderer.flatCard(g, sbx, y, sbx+sbw, y+ITEM_H, UiTokens.SURFACE_RADIUS,
+                    feedback.conversation(c, "public", isPublic, hoverTab, alpha));
+            drawIcon(g, publicIcon, ComposerLayout.HEAD_X, y + UiTokens.MD, ComposerLayout.HEAD, alpha);
+            String publicLabel = Component.translatable("e33chat.sidebar.public").getString();
+            ChatMessageStore.ChatMessage latestPub = ChatMessageStore.getLatestPublicMessage();
+            UiLabel.draw(g, publicLabel, DesktopLabels.Style.LABEL, nameX, y + (latestPub == null ? ComposerLayout.ROW / 2 : UiTokens.SECTION), ComposerLayout.nameWidth(listWidth, false), ink, false);
+            if (latestPub != null) {
+                int previewMaxW = ComposerLayout.nameWidth(listWidth, false);
+                String preview = LegacyRuns.plain(ChatMessageStore.singleLine(com.niuqu.e33chat.image.BracketCodec.preview(latestPub.content().getString(), net.minecraft.network.chat.Component.translatable("e33chat.image.placeholder").getString())));
+                UiLabel.draw(g, preview, DesktopLabels.Style.META, nameX, y + ComposerLayout.PREVIEW_CENTER, previewMaxW, muted, false);
+            }
+            y += ITEM_H + ComposerLayout.ROW_GAP;
         }
-        y += ITEM_H + ComposerLayout.ROW_GAP;
+        y = rows.top();
 
         int newMaxScroll = 0;
         if (mc.player != null && mc.player.connection != null) {
-            var players = new ArrayList<>(mc.player.connection.getOnlinePlayers());
-            String selfName = mc.player.getName().getString();
-            String filter = searchBox.getValue().toLowerCase().trim();
-
             int startY = y;
             int visibleBottom = screenH;
-            int totalH = 0;
-            for (var info : players) {
-                String name = info.getProfile().getName();
-                if (name.equals(selfName)) continue;
-                if (ChatBubbleConfig.isSidebarHidden(name)) continue;
-                if (!filter.isEmpty() && !name.toLowerCase().contains(filter)) continue;
-                totalH += ITEM_H + ComposerLayout.ROW_GAP;
-            }
-
+            int totalH = rows.height();
             if (visibleBottom <= startY) return 0;
             if (totalH == 0) {
 
-                String noPlayers = Component.translatable("e33chat.sidebar.no_players").getString();
+                String noPlayers = Component.translatable(rows.contacts() ? "e33chat.sidebar.no_players" : "e33chat.sidebar.end").getString();
                 UiLabel.draw(g, noPlayers, DesktopLabels.Style.META, sbx + UiTokens.SM, startY + UiTokens.XL + UiTokens.HAIRLINE, sbw - UiTokens.LG, muted, false);
             } else {
                 newMaxScroll = Math.max(0, totalH - (visibleBottom - startY));
@@ -138,43 +92,41 @@ public final class ChatSidebar {
 
                 // Scissors are in screen space; the rail, slide and zoom are in the pose.
                 var pose = g.pose().last().pose();
-                var clip = ComposerLayout.listClip(startY, visibleBottom, pose.m00(), pose.m11(), pose.m30(), pose.m31());
+                var clip = ComposerLayout.listClip(listWidth, startY, visibleBottom, pose.m00(), pose.m11(), pose.m30(), pose.m31());
                 g.enableScissor(clip.x(), clip.y(), clip.x() + clip.w(), clip.y() + clip.h());
                 int scrollY = startY - clampedOffset;
-                for (var info : players) {
-                    String name = info.getProfile().getName();
-                    if (name.equals(selfName)) continue;
-                    if (ChatBubbleConfig.isSidebarHidden(name)) continue;
-                    if (!filter.isEmpty() && !name.toLowerCase().contains(filter)) continue;
-
+                for (String name : rows.names()) {
                     if (scrollY + ITEM_H > startY && scrollY < visibleBottom) {
                         boolean sel = name.equals(whisperPartner);
-                        boolean hoverRow = mouseY >= startY && mouseY < visibleBottom && mouseX >= 0 && mouseX < WIDTH
+                        boolean hoverRow = mouseY >= startY && mouseY < visibleBottom && mouseX >= 0 && mouseX < listWidth
                             && mouseY >= scrollY && mouseY < scrollY + ITEM_H;
-                        RoundRectRenderer.card(g, sbx, scrollY, sbx+sbw, scrollY+ITEM_H, UiTokens.SURFACE_RADIUS,
+                        RoundRectRenderer.flatCard(g, sbx, scrollY, sbx+sbw, scrollY+ITEM_H, UiTokens.SURFACE_RADIUS,
                                 feedback.conversation(c, "player:" + name, sel, hoverRow, alpha));
 
-                        ResourceLocation skin = SkinResolver.getSkin(info.getProfile().getId(), name);
-                        drawPlayerHead(g, skin, 10, scrollY + UiTokens.LG, 16, 18, alpha);
+                        ResourceLocation skin = SkinResolver.getSkin(rows.skins().get(name), name);
+                        drawPlayerHead(g, skin, ComposerLayout.HEAD_X, scrollY + (ComposerLayout.ROW - ComposerLayout.HEAD) / 2,
+                                ComposerLayout.HEAD, ComposerLayout.HEAD, alpha);
 
-                        int tipW = ChatMessageStore.hasUnreadWhisper(name) ? 16 : 0;
-                        int maxNameW = WIDTH - nameX - UiTokens.SECTION - tipW - UiTokens.XS;
-                        UiLabel.draw(g, name, DesktopLabels.Style.LABEL, nameX, scrollY + UiTokens.SECTION, maxNameW, ink, false);
-
-                        ChatMessageStore.ChatMessage latest = ChatMessageStore.getLatestWhisperWith(name);
+                        boolean unread = ChatMessageStore.hasUnreadWhisper(name);
+                        int maxNameW = ComposerLayout.nameWidth(listWidth, unread);
+                        ChatMessageStore.ChatMessage latest = rows.contacts() ? null : ChatMessageStore.getLatestWhisperWith(name);
+                        UiLabel.draw(g, name, DesktopLabels.Style.LABEL, nameX, scrollY + (latest == null ? ComposerLayout.ROW / 2 : UiTokens.SECTION), maxNameW, ink, false);
                         if (latest != null) {
-                            String preview = ChatMessageStore.singleLine(latest.content().getString());
+                            String preview = LegacyRuns.plain(ChatMessageStore.singleLine(com.niuqu.e33chat.image.BracketCodec.preview(latest.content().getString(), net.minecraft.network.chat.Component.translatable("e33chat.image.placeholder").getString())));
                             UiLabel.draw(g, preview, DesktopLabels.Style.META, nameX, scrollY + ComposerLayout.PREVIEW_CENTER, maxNameW, muted, false);
                         }
 
-                        if (ChatMessageStore.hasUnreadWhisper(name)) {
-                            int tipX = WIDTH - UiTokens.FRAME - UiTokens.XS;
-                            double wave = Math.abs(Math.sin(System.currentTimeMillis() / 300.0)) * 3;
-                            int tipY = scrollY + UiTokens.TIGHT + (int) wave;
-                            drawIcon(g, privateTipIcon, tipX, tipY, 16, alpha);
+                        if (unread) {
+                            int tipX = ComposerLayout.statusX(listWidth);
+                            int tipY = scrollY + (ComposerLayout.ROW - ComposerLayout.STATUS) / 2;
+                            drawIcon(g, privateTipIcon, tipX, tipY, ComposerLayout.STATUS, alpha);
                         }
                     }
                     scrollY += ITEM_H + ComposerLayout.ROW_GAP;
+                }
+                if (!rows.contacts()) {
+                    UiLabel.centered(g, Component.translatable(rows.world() || !rows.names().isEmpty() ? "e33chat.sidebar.end" : "e33chat.sidebar.no_chats").getString(),
+                            sbx + sbw / 2, scrollY + 10, sbw, muted);
                 }
                 g.disableScissor();
             }

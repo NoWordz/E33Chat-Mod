@@ -2,7 +2,7 @@ package com.niuqu.e33chat.render;
 
 import java.util.function.LongSupplier;
 
-/** One settings viewport. A drag owns the thumb until release; wheel events accumulate by direction. */
+/** One scrollable viewport. A drag owns the thumb until release; wheel events accumulate by direction. */
 public final class SmoothScrollPane {
     private final LongSupplier clock;
     private int offset, from, duration;
@@ -66,8 +66,8 @@ public final class SmoothScrollPane {
         return Math.max(0, Math.min(base - distance, max));
     }
 
-    public void wheel(double delta, int max, int millis) {
+    public void wheel(double delta, int rowPitch, int max, int millis) {
         if (delta == 0 || dragging) return;
-        animateTo(wheelTarget(offset, target, duration > 0, delta * 20, max), max, millis);
+        animateTo(wheelTarget(offset, target, duration > 0, delta * rowPitch, max), max, millis);
     }
 }

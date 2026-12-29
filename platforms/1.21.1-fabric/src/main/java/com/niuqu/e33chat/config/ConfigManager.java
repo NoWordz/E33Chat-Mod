@@ -37,8 +37,13 @@ public final class ConfigManager {
         return def;
     }
 
+    private static int opacity(Integer value, float fallback) {
+        return value == null ? Math.round(fallback * 100) : Math.max(0, Math.min(100, value));
+    }
+
     private static ChatBubbleConfig mergeWithDefaults(ChatBubbleConfig c) {
         ChatBubbleConfig d = ChatBubbleConfig.defaults();
+        var template = c.glassMode() != null ? c.glassMode() : d.glassMode();
         return new ChatBubbleConfig(
             c.enabled(), c.theme() != null ? c.theme() : d.theme(),
             c.redDotEnabled(), c.hideChatIcon(),
@@ -48,7 +53,9 @@ public final class ConfigManager {
             c.systemChatAsBubble(),
             c.antiSpam(), c.chatHistoryEnabled(),
             c.historyRetentionDays(), c.timeSeparatorMinutes(),
-            c.panelWidth(), c.uiScale() < 75 || c.uiScale() > 200 ? d.uiScale() : c.uiScale(), c.panelFullscreen(), c.twelveHour(), c.bubbleCornerRadius(),
+            c.panelWidth(), c.sidebarWidth() < 88 ? d.sidebarWidth() : c.sidebarWidth(),
+            c.uiRadius() == null ? d.uiRadius() : Math.max(0, Math.min(30, c.uiRadius())),
+            c.uiScale() < 75 || c.uiScale() > 200 ? d.uiScale() : c.uiScale(), c.panelFullscreen(), c.twelveHour(), Math.max(0, Math.min(30, c.bubbleCornerRadius())),
             c.ownBubbleColor() != null ? c.ownBubbleColor() : d.ownBubbleColor(),
             c.otherBubbleColor() != null ? c.otherBubbleColor() : d.otherBubbleColor(),
             c.ownTextColor() != null ? c.ownTextColor() : d.ownTextColor(),
@@ -65,10 +72,10 @@ public final class ConfigManager {
             c.mentionRequireAt(),
             c.mentionWhisperBanner(),
             c.blurEnabled(),
-            c.panelOpacity() != null ? c.panelOpacity() : d.panelOpacity(),
+            opacity(c.panelOpacity(), template.canvas),
             c.soundVolume() != null ? c.soundVolume() : d.soundVolume(),
             c.ownMentionNotify(), c.ownQuoteNotify(), c.ownWhisperNotify(),
-            c.bannerCornerRadius() != null ? c.bannerCornerRadius() : d.bannerCornerRadius(),
+            c.bannerCornerRadius() != null ? Math.max(0, Math.min(30, c.bannerCornerRadius())) : d.bannerCornerRadius(),
             c.bannerOffsetX(), c.bannerOffsetY(),
             c.bannerMaxStack() != null ? c.bannerMaxStack() : d.bannerMaxStack(),
             c.panelAnimStyle() != null ? c.panelAnimStyle() : d.panelAnimStyle(),
@@ -94,9 +101,13 @@ public final class ConfigManager {
             c.panelBgOpacity() == null ? 100 : Math.max(0, Math.min(100, c.panelBgOpacity())),
             c.panelBgBrightness() == null ? 100 : Math.max(0, Math.min(100, c.panelBgBrightness())),
             c.panelBgCrop() != null ? c.panelBgCrop() : d.panelBgCrop(),
-            c.glassMode() != null ? c.glassMode() : d.glassMode(),
+            template,
             c.blurStrength() == null ? d.blurStrength() : Math.max(0, Math.min(300, c.blurStrength())),
-            c.cardOpacity() == null ? d.cardOpacity() : Math.max(70, Math.min(100, c.cardOpacity())));
+            c.cardOpacity() == null ? d.cardOpacity() : Math.max(70, Math.min(100, c.cardOpacity())),
+            opacity(c.chromeOpacity(), template.chrome),
+            opacity(c.popupOpacity(), template.popup),
+            opacity(c.controlOpacity(), template.control),
+            opacity(c.railOpacity(), template.rail));
     }
 
     public static void save(Path path, ChatBubbleConfig config) {

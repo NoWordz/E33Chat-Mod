@@ -42,16 +42,14 @@ public class GroupBrowserPanel {
     /** Group name of the last returned action (join/leave/create). */
     public String actionGroup;
 
-    private int px, py, w, h, firstRow, maxFirst;
-    private double wheel;
+    private int px, py, w, h, maxFirst;
+    private final SmoothScrollPane pane = new SmoothScrollPane(net.minecraft.util.Util::getMeasuringTimeMs);
+    private static final int PITCH = ROW_H + UiTokens.XS;
 
-    public void resetScroll() { firstRow = 0; wheel = 0; }
+    public void resetScroll() { pane.setOffset(0); }
 
     public void scroll(double delta) {
-        wheel -= delta;
-        int steps = (int) wheel;
-        wheel -= steps;
-        firstRow = Math.max(0, Math.min(maxFirst, firstRow + steps));
+        pane.wheel(delta, PITCH, maxFirst * PITCH, 120);
     }
     private final List<int[]> rowRects = new ArrayList<>();
     private final List<String> rowGroups = new ArrayList<>();
@@ -66,7 +64,7 @@ public class GroupBrowserPanel {
 
     public static int panelHeight(int groupCount) {
         int rows = visibleRows(groupCount) + (groupCount > MAX_ROWS ? 1 : 0);
-        return TITLE_H + UiTokens.SM + rows * (ROW_H + UiTokens.XS) + UiTokens.SM + INPUT_H + UiTokens.SM;
+        return TITLE_H + 2 * UiTokens.SM + rows * (ROW_H + UiTokens.XS) + UiTokens.SM + INPUT_H + UiTokens.SM;
     }
 
     public void render(DrawContext g, int mouseX, int mouseY, TextRenderer font, ChatBubbleTheme.Colors c,
@@ -76,10 +74,12 @@ public class GroupBrowserPanel {
         int a255 = (int) (255 * alpha);
         w = ComposerLayout.popupWidth(PANEL_W, panelW);
         var groups = List.copyOf(GroupChannelState.knownGroups);
-        int slots = Math.max(1, (barTop - UiTokens.MD - panelHeight(0)) / (ROW_H + UiTokens.XS));
+        int available = barTop - ComposerLayout.HEADER_HEIGHT - ComposerLayout.GAP - panelHeight(0);
+        int slots = Math.max(1, available / PITCH);
         int rows = Math.min(visibleRows(groups.size()), groups.size() > slots ? Math.max(1, slots - 1) : slots);
         maxFirst = Math.max(0, groups.size() - rows);
-        firstRow = Math.min(firstRow, maxFirst);
+        pane.tick(maxFirst * PITCH, com.niuqu.e33chat.ChatBubbleClientSetup.config().animationEnabled());
+        int firstRow = pane.offset() / PITCH;
         h = panelHeight(0) + (rows + (groups.size() > rows && slots > 1 ? 1 : 0)) * (ROW_H + UiTokens.XS);
         px = panelX + (panelW - w) / 2;
         py = ComposerLayout.popupTop(barTop, h);
@@ -91,40 +91,48 @@ public class GroupBrowserPanel {
         String hint = Text.translatable("e33chat.group.browser_hint").getString();
         UiLabel.draw(g, hint, DesktopLabels.Style.META, px+w-UiTokens.MD, y+TITLE_H/2, w/2-UiTokens.MD,
                 ChatBubbleTheme.alphaBlend(c.textMuted(), a255), true);
-        y += TITLE_H;
+        y += TITLE_H + UiTokens.SM;
 
         int bw = Math.min(48, w / 3);
         rowRects.clear();
         rowGroups.clear();
         leaveButtons.clear();
-        for (int i = 0; i < rows; i++) {
+        int listBottom = y + rows * PITCH;
+        int shift = pane.offset() % PITCH;
+        int drawnRows = rows + (shift > 0 ? 1 : 0);
+        RoundRectRenderer.popupThumb(g, px + w - UiTokens.TIGHT, y, rows * PITCH, pane.offset(),
+                maxFirst * PITCH, ChatBubbleTheme.fade(c.scrollbar(), alpha));
+        RoundRectRenderer.clip(g, px, y, px + w, listBottom);
+        for (int i = 0; i < drawnRows; i++) {
             String name = groups.get(firstRow + i);
             boolean joined = GroupChannelState.myGroups.contains(name);
-            int rowY = y;
+            int rowY = y + i * PITCH - shift;
+            boolean inside = mouseY >= y && mouseY < listBottom;
             int bx = px + w - bw - UiTokens.COMPACT;
-            boolean overLeave = joined && mouseX >= bx && mouseX < bx + bw
+            boolean overLeave = inside && joined && mouseX >= bx && mouseX < bx + bw
                     && mouseY >= rowY + UiTokens.HAIRLINE && mouseY < rowY + ROW_H - UiTokens.HAIRLINE;
-            boolean hover = !overLeave && mouseX >= px + UiTokens.SM && mouseX < px + w - UiTokens.SM
+            boolean hover = inside && !overLeave && mouseX >= px + UiTokens.SM && mouseX < px + w - UiTokens.SM
                 && mouseY >= rowY && mouseY < rowY + ROW_H;
-            float level = feedback.level(i, UiFeedback.Family.ROW, hover, false);
+            float level = feedback.level("group:" + name, UiFeedback.Family.ROW, hover, false);
             RoundRectRenderer.inset(g, px+UiTokens.SM, rowY, px+w-UiTokens.SM, rowY+ROW_H, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, UiTokens.SM),
                     c.popupItem(joined, level, alpha));
             UiLabel.draw(g, name, DesktopLabels.Style.LABEL, px+UiTokens.MD+UiTokens.HAIRLINE, rowY+ROW_H/2, w - 2 * UiTokens.ICON_INSET - (joined ? bw : 0),
                     ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
-            rowRects.add(new int[]{px + UiTokens.SM, rowY, px + w - UiTokens.SM, rowY + ROW_H});
+            rowRects.add(new int[]{px + UiTokens.SM, Math.max(y, rowY), px + w - UiTokens.SM, Math.min(listBottom, rowY + ROW_H)});
             rowGroups.add(name);
             if (joined) {
                 String leave = Text.translatable("e33chat.group.leave_btn").getString();
-                int leaveBg = c.dangerSurface(feedback.level(-i-1, UiFeedback.Family.ACTION, overLeave, false));
+                int leaveBg = c.dangerSurface(feedback.level("leave:" + name, UiFeedback.Family.ACTION, overLeave, false));
                 RoundRectRenderer.inset(g, bx, rowY+UiTokens.HAIRLINE, bx+bw, rowY+ROW_H-UiTokens.HAIRLINE, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, UiTokens.SM),
                         ChatBubbleTheme.fade(leaveBg, alpha));
                 UiLabel.centered(g, leave, bx+bw/2, rowY+ROW_H/2, bw-UiTokens.SM, ChatBubbleTheme.alphaBlend(c.dangerText(leaveBg), a255));
-                leaveButtons.put(i, new int[]{bx, rowY + UiTokens.HAIRLINE, bx + bw, rowY + ROW_H - UiTokens.HAIRLINE});
+                leaveButtons.put(i, new int[]{bx, Math.max(y, rowY + UiTokens.HAIRLINE), bx + bw, Math.min(listBottom, rowY + ROW_H - UiTokens.HAIRLINE)});
             }
-            y += ROW_H + UiTokens.XS;
         }
+        g.disableScissor();
+        y = listBottom;
         if (groups.size() > rows && slots > 1) {
-            UiLabel.draw(g, Text.translatable("e33chat.group.scroll_hint", firstRow + 1, firstRow + rows, groups.size()).getString(),
+            UiLabel.draw(g, Text.translatable("e33chat.group.scroll_hint", firstRow + (shift >= ROW_H ? 2 : 1), firstRow + drawnRows, groups.size()).getString(),
                     DesktopLabels.Style.META, px+UiTokens.MD, y+ROW_H/2, w-UiTokens.XL, ChatBubbleTheme.alphaBlend(c.textMuted(), a255), false);
             y += ROW_H + UiTokens.XS;
         }
@@ -170,15 +178,15 @@ public class GroupBrowserPanel {
         for (var entry : leaveButtons.entrySet()) {
             if (over(mx, my, entry.getValue())) {
                 actionGroup = rowGroups.get(entry.getKey());
-                feedback.press(-entry.getKey()-1, net.minecraft.util.Util.getMeasuringTimeMs());
+                feedback.press("leave:" + actionGroup, net.minecraft.util.Util.getMeasuringTimeMs());
                 return ACT_LEAVE;
             }
         }
         for (int i = 0; i < rowRects.size(); i++) {
             int[] r = rowRects.get(i);
             if (over(mx, my, r)) {
-                feedback.press(i, net.minecraft.util.Util.getMeasuringTimeMs());
                 actionGroup = rowGroups.get(i);
+                feedback.press("group:" + actionGroup, net.minecraft.util.Util.getMeasuringTimeMs());
                 return GroupChannelState.myGroups.contains(actionGroup) ? ACT_OPEN : ACT_JOIN;
             }
         }

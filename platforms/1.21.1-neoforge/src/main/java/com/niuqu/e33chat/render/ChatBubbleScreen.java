@@ -6,6 +6,7 @@ import com.niuqu.e33chat.mixin.EditorAccessor;
 import com.niuqu.e33chat.render.DesktopLabels;
 import com.niuqu.e33chat.store.BlockList;
 import com.niuqu.e33chat.ChatBubbleMod;
+import com.niuqu.e33chat.image.UploadQueue;
 import com.niuqu.e33chat.store.ChatMessageStore;
 import com.niuqu.e33chat.config.ChatBubbleConfigScreen;
 import com.niuqu.e33chat.config.ChatBubbleConfig;
@@ -52,6 +53,10 @@ import com.niuqu.e33chat.render.ChatBars;
 import com.niuqu.e33chat.render.ChatContextMenus;
 import com.niuqu.e33chat.render.ChatLayout;
 import com.niuqu.e33chat.image.ImageLoader;
+import com.niuqu.e33chat.image.ImageEntry;
+import com.niuqu.e33chat.image.BracketCodec;
+import com.niuqu.e33chat.render.MessageHeights;
+import com.niuqu.e33chat.render.ReadingAnchor;
 import com.niuqu.e33chat.image.ImageUploader;
 import com.niuqu.e33chat.image.LocalImageSource;
 import com.niuqu.e33chat.render.ChatMessageRenderer;
@@ -73,10 +78,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 public class ChatBubbleScreen extends ChatScreen {
+    private final com.niuqu.e33chat.render.ImagePreview preview = new com.niuqu.e33chat.render.ImagePreview();
 
     // Layout
     private int panelX, panelW;
     private static final int TITLE_H = ComposerLayout.HEADER_HEIGHT;
+    public int panelLeft() { return panelX; }
     public int panelRight() { return panelX + panelW; }
     public ComposerLayout.Header headerLayout(int w, int h, int preferredX) {
         String time = com.niuqu.e33chat.render.ChatClock.time(LocalTime.now(), ChatBubbleConfig.TWELVE_HOUR.get());
@@ -89,7 +96,32 @@ public class ChatBubbleScreen extends ChatScreen {
     private static final int NAME_H = UiTokens.MESSAGE_NAME_HEIGHT;
     private static final int TIME_SEP_H = 14;
     public static final int BAR_H = ComposerLayout.HEIGHT;
-    private static final int SIDEBAR_W = ComposerLayout.LIST + ComposerLayout.RAIL;
+    private int listWidth;
+    private boolean resizingList, resizingPanel;
+    private int draggedWidth;
+
+    private boolean panelEdge(double x) {
+        return !sidebarAnimating && !isPanelSliding() && x >= panelX + panelW - 4 && x < panelX + panelW;
+    }
+    private int resizeStart, resizeWidth;
+    private long resizeCursor;
+
+    private int sidebarWidth() {
+        return ComposerLayout.RAIL + listWidth;
+    }
+
+    private void resizePointer(boolean active) {
+        if (active == (resizeCursor != 0)) return;
+        long window = minecraft.getWindow().getWindow();
+        if (active) {
+            resizeCursor = org.lwjgl.glfw.GLFW.glfwCreateStandardCursor(org.lwjgl.glfw.GLFW.GLFW_HRESIZE_CURSOR);
+            org.lwjgl.glfw.GLFW.glfwSetCursor(window, resizeCursor);
+        } else {
+            org.lwjgl.glfw.GLFW.glfwSetCursor(window, 0);
+            org.lwjgl.glfw.GLFW.glfwDestroyCursor(resizeCursor);
+            resizeCursor = 0;
+        }
+    }
 
     private static final int SIDEBAR_ITEM_H = ComposerLayout.ROW;
     private static final int SIDEBAR_ICON_S = 20;
@@ -110,9 +142,6 @@ public class ChatBubbleScreen extends ChatScreen {
 
 
 
-    private static String timeKey(long t) {
-        return ChatMessageRenderer.timeKey(t, ChatBubbleConfig.TIME_SEPARATOR_MINUTES.get());
-    }
 
     private static int inputX, inputY;
     // Caches resolved head skins per player uuid so the SkinManager isn't hit every frame
@@ -123,6 +152,7 @@ public class ChatBubbleScreen extends ChatScreen {
     private int scrollOffset;
     private int maxScroll;
     private boolean scrollToBottom = true;
+    private final ReadingAnchor<ChatMessageStore.ChatMessage> readingAnchor = new ReadingAnchor<>();
     private boolean firstRender = true;
     private static String savedInput = "";
     private static String savedConversation;
@@ -154,7 +184,43 @@ public class ChatBubbleScreen extends ChatScreen {
     private boolean sidebarAnimating;
     private boolean sidebarTargetOpen;
     private long sidebarAnimStart;
-    private int sidebarScrollOffset;
+    private boolean contacts;
+    private SidebarRows rows = SidebarRows.EMPTY;
+
+    private String chatFilter = "";
+    private int chatListOffset;
+
+    private void showContacts(boolean visible) {
+        if (visible == contacts) return;
+        if (visible) {
+            chatFilter = sidebarSearchBox.getValue();
+            chatListOffset = sidebarPane.offset();
+        }
+        contacts = visible;
+        sidebarSearchBox.setValue(visible ? "" : chatFilter);
+        sidebarMaxScroll = visible ? 0 : chatListOffset;
+        sidebarPane.setOffset(sidebarMaxScroll);
+        setFocused(visible ? sidebarSearchBox : input);
+    }
+
+    private SidebarRows sidebarRows() {
+        var player = minecraft.player;
+        if (player == null || player.connection == null) return SidebarRows.EMPTY;
+        var online = new java.util.HashMap<String, java.util.UUID>();
+        for (var info : player.connection.getOnlinePlayers()) {
+            var profile = info.getProfile();
+            online.put(profile.getName(), profile.getId());
+        }
+        java.util.Set<String> recent = contacts ? java.util.Set.of() : ChatMessageStore.recentWhispers();
+        if (!contacts && whisperPartner != null && !recent.contains(whisperPartner)) {
+            recent = new java.util.LinkedHashSet<>(recent);
+            recent.add(whisperPartner);
+        }
+        return SidebarRows.collect(contacts, online, recent, player.getName().getString(),
+                ChatBubbleConfig::isSidebarHidden, sidebarSearchBox.getValue(), Component.translatable("e33chat.sidebar.public").getString());
+    }
+
+    private final SmoothScrollPane sidebarPane = new SmoothScrollPane(net.minecraft.Util::getMillis);
     private int sidebarMaxScroll;
     private EditBox sidebarSearchBox;
 
@@ -186,6 +252,9 @@ public class ChatBubbleScreen extends ChatScreen {
     private String mentionFilter = "";
 
     // Right-click menu
+    private long contextStart, contextClose;
+    private UiFeedback.PopupPose contextPose = UiFeedback.PopupPose.HIDDEN;
+    private int contextWidth;
     private int contextMsgIndex = -1;
     private int contextX, contextY;
     private int contextAvatarIndex = -1;
@@ -201,8 +270,8 @@ public class ChatBubbleScreen extends ChatScreen {
     // visible open hitch once history is long. Heights are a pure function of
     // (message identity, layout inputs), so the cache is static and is dropped
     // only when the layout key changes (see ensureHeightCache).
-    private static final Map<ChatMessageStore.ChatMessage, Integer> msgHeightCache =
-        new IdentityHashMap<>();
+    private static final MessageHeights<ChatMessageStore.ChatMessage, BracketCodec.ImageRef> msgHeightCache =
+        new MessageHeights<>();
     private static HeightKey lastHeightKey;
 
     // A client resource reload can change the chat font's glyph metrics in place
@@ -212,7 +281,10 @@ public class ChatBubbleScreen extends ChatScreen {
 
     /** Bumped from the client resource-reload listener; see {@link #layoutReloadGen}. */
     public static void onClientResourceReload() {
+        ImageLoader.resetAll();
+        com.niuqu.e33chat.image.AnimatedImageLoader.resetAll();
         com.niuqu.e33chat.render.KawaseBackdrop.reset();
+        com.niuqu.e33chat.render.ScrollEdgeFade.reset();
         layoutReloadGen++;
         com.niuqu.e33chat.texture.ColoredTextureRenderer.resetOverrides();
     }
@@ -246,9 +318,13 @@ public class ChatBubbleScreen extends ChatScreen {
         @Override public boolean equals(Object o) {
             if (this == o) return true;
             if (!(o instanceof HeightKey k)) return false;
-            return panelW == k.panelW && font == k.font && avatar == k.avatar
+            return imageVersion == k.imageVersion && sameLayout(k);
+        }
+
+        boolean sameLayout(HeightKey k) {
+            return k != null && panelW == k.panelW && font == k.font && avatar == k.avatar
                 && bubbleSizePx == k.bubbleSizePx && receiveImages == k.receiveImages
-                && imageVersion == k.imageVersion && reloadGen == k.reloadGen;
+                && reloadGen == k.reloadGen;
         }
 
         @Override public int hashCode() {
@@ -263,17 +339,15 @@ public class ChatBubbleScreen extends ChatScreen {
             ImageLoader.version(), layoutReloadGen);
     }
 
-    /**
-     * Refresh the cache for the current layout. Called once per frame from
-     * renderMessages and once from jumpToMessage — never per message. Keeping it
-     * off the per-message path matters: ImageLoader.VERSION bumps mid-walk (a load
-     * or eviction), and a per-message check would clear the cache out from under
-     * the walk instead of on the next frame.
-     */
+    // Freeze dimensions for this walk. Rendering may start loads or evict textures.
     private void ensureHeightCache() {
         HeightKey key = currentHeightKey();
         if (key.equals(lastHeightKey)) return;
-        msgHeightCache.clear();
+        if (key.sameLayout(lastHeightKey)) {
+            msgHeightCache.refreshImages(ref -> ChatMessageRenderer.imageEdgeHeight(ref.url(), ref.name(), ref.emote(), panelW));
+        } else {
+            msgHeightCache.clear();
+        }
         lastHeightKey = key;
     }
 
@@ -305,8 +379,8 @@ public class ChatBubbleScreen extends ChatScreen {
     private int uploadBusyTicks = 0;
     // Serial upload pipeline (queue + worker live in UploadQueue; UI effects
     // come back through the callbacks below)
-    private final com.niuqu.e33chat.image.UploadQueue uploadQueue =
-        new com.niuqu.e33chat.image.UploadQueue(new com.niuqu.e33chat.image.UploadQueue.Callbacks() {
+    private final UploadQueue uploadQueue =
+        new UploadQueue(new UploadQueue.Callbacks() {
             @Override public void onBusyStart() { uploadBusyTicks = 60; }
             @Override public void onIdle() { uploadBusyTicks = 0; }
             @Override public void onFailure() { uploadBusyTicks = 0; uploadToastTicks = 60; }
@@ -319,36 +393,31 @@ public class ChatBubbleScreen extends ChatScreen {
                 });
             }
             @Override public void onEmoteSent(String conversation, String url) {
-                if (deferUpload(conversation, url)) return;
-                 sendMessageText(url); }
-            @Override public void onSendText(String conversation, String text) {
-                if (deferUpload(conversation, text)) return;
-                 sendMessageText(text); }
-            @Override public void onInputImage(String conversation, String code) {
-                if (deferUpload(conversation, code)) return;
-
-                String cur = input.getValue();
-                if (cur.contains("[[CICode,url=file://")) {
-                    // Replace the local file:// CICode (chatimage drag/paste) with
-                    // the real upload URL instead of appending a second link.
-                    cur = cur.replaceFirst("\\[\\[CICode,url=file://[^]]*]]", code);
-                } else {
-                    cur = cur.isEmpty() ? code : cur + " " + code;
-                }
-                input.setValue(cur);
-                input.setCursorPosition(input.getValue().length());
+                if (!deferUpload(conversation, url)) sendUploaded(url, -1, null);
             }
-            @Override public void onRestoreInput(String conversation, String text) {
-                if (deferUpload(conversation, text)) return;
-                 input.setValue(text); }
+            @Override public void onSendText(UploadQueue.UploadJob job, String text) {
+                if (!deferUpload(job.conversation(), text, job)) sendUploaded(text, job.replyIndex(), job.reply());
+            }
+            @Override public void onInputImage(String conversation, String code) {
+                if (!deferUpload(conversation, code)) appendUpload(code);
+            }
+            @Override public void onRestoreInput(UploadQueue.UploadJob job) {
+                if (deferUpload(job.conversation(), job.pendingText(), job)) return;
+                if (input.getValue().isEmpty() && replyMessage == null) {
+                    replyTargetIndex = job.replyIndex();
+                    replyMessage = job.reply();
+                }
+                appendUpload(job.pendingText());
+            }
         });
 
     // Animations
     private long animStart;
     private boolean closing;
-    private float closePanelFrom, closeBarsFrom;
+    private long settingsOpenAt;
+    private float closePanelFrom;
     private final UiFeedback feedback = new UiFeedback();
-    private static final int ANIM_MS = UiFeedback.PANEL_MS;
+    private static final int ANIM_MS = UiFeedback.CHAT_MS;
     private static final int NOTIF_H = 14;
     private int newMessageCount;
     private boolean hasNewMentionOrQuote;
@@ -371,12 +440,15 @@ public class ChatBubbleScreen extends ChatScreen {
 
     @Override
     protected void init() {
+        settingsOpenAt = 0;
         var previous = new EditBox[]{input, sidebarSearchBox, quickChatInput, searchInput, groupCreateInput};
         inputDragTarget = null;
         var screenWindow = minecraft.getWindow();
         viewport = UiViewport.fit(screenWindow.getWidth(), screenWindow.getHeight(),
                 screenWindow.getGuiScale(), ChatBubbleConfig.UI_SCALE.get());
         width = viewport.width();
+        resizingList = resizingPanel = false;
+        listWidth = ComposerLayout.listWidth(width, ChatBubbleConfig.SIDEBAR_WIDTH.get());
         height = viewport.height();
         // The chat panel no longer hides the vanilla HUD. It is a left-aligned
         // column (~40% of the screen), so the hotbar, status effects and
@@ -397,7 +469,7 @@ public class ChatBubbleScreen extends ChatScreen {
         double guiScale = viewport.pixels();
         sidebarOpen = sidebarPreferred && ComposerLayout.fitsSidebar(width);
         if (sidebarOpen) {
-            panelX = SIDEBAR_W;
+            panelX = sidebarWidth();
             sidebarAnimating = false;
         } else {
             panelX = 0;
@@ -406,8 +478,8 @@ public class ChatBubbleScreen extends ChatScreen {
         }
         panelW = computePanelWidth(physicalW, guiScale, width, panelX, ChatBubbleConfig.PANEL_FULLSCREEN.get());
         titleY = 0;
-        msgTop = titleY + TITLE_H + UiTokens.SM;
-        barTop = height - BAR_H;
+        msgTop = titleY + TITLE_H + ComposerLayout.messageInset(ComposerLayout.CONVERSATION_RADIUS);
+        barTop = height - BAR_H - ComposerLayout.bottomInset(ComposerLayout.CONVERSATION_RADIUS);
         msgBottom = Math.max(0, barTop - ComposerLayout.GUTTER - UiTokens.SM);
 
         // The edit widget stays on the lower row of the floating composer.
@@ -417,7 +489,7 @@ public class ChatBubbleScreen extends ChatScreen {
         int inputW = composer().inputWidth();
 
         input = new EditBox(font, inputX, ibY + UiTokens.TIGHT, inputW, INPUT_H, Component.literal(""));
-        input.setMaxLength(256);
+        input.setMaxLength(com.niuqu.e33chat.image.UploadDraft.LIMIT);
         input.setBordered(false);
         int editColor = ChatBubbleConfig.THEME.get().light()
             ? c().textSecondary() : c().textPrimary();
@@ -437,7 +509,7 @@ public class ChatBubbleScreen extends ChatScreen {
         suggestions.updateCommandInfo();
 
 
-        sidebarSearchBox = new com.niuqu.e33chat.config.DesktopField(font, 10, ComposerLayout.SEARCH_Y, ComposerLayout.LIST - 20, SIDEBAR_SEARCH_H, Component.literal(""));
+        sidebarSearchBox = new com.niuqu.e33chat.config.DesktopField(font, 10, ComposerLayout.SEARCH_Y, listWidth - 24, SIDEBAR_SEARCH_H, Component.literal(""));
         sidebarSearchBox.setMaxLength(20);
         sidebarSearchBox.setBordered(false);
         sidebarSearchBox.setTextColor(editColor);
@@ -445,8 +517,8 @@ public class ChatBubbleScreen extends ChatScreen {
         if (previous[1] != null) restoreEditor(previous[1], sidebarSearchBox);
         sidebarSearchBox.setVisible(sidebarOpen);
         sidebarSearchBox.setCanLoseFocus(true);
-        sidebarSearchBox.setResponder(s -> sidebarScrollOffset = 0);
-        if (sidebarOpen) sidebarSearchBox.setX(ComposerLayout.RAIL + UiTokens.SECTION);
+        sidebarSearchBox.setResponder(s -> sidebarPane.setOffset(0));
+        if (sidebarOpen) sidebarSearchBox.setX(ComposerLayout.RAIL + 12);
         addRenderableWidget(sidebarSearchBox);
 
         quickChatInput = new com.niuqu.e33chat.config.DesktopField(font, 0, 0, QUICK_CHAT_W - UiTokens.LG, 12, Component.translatable("e33chat.menu.quick_chat"));
@@ -501,7 +573,8 @@ public class ChatBubbleScreen extends ChatScreen {
     }
 
     public static float cropAspect(int width, int height, double scale, int physicalWidth, boolean fullscreen) {
-        int dock = sidebarPreferred && ComposerLayout.fitsSidebar(width) ? SIDEBAR_W : 0;
+        int dock = sidebarPreferred && ComposerLayout.fitsSidebar(width)
+            ? ComposerLayout.RAIL + ComposerLayout.listWidth(width, ChatBubbleConfig.SIDEBAR_WIDTH.get()) : 0;
         int w = computePanelWidth(physicalWidth, scale, width, dock, fullscreen);
         return (float) (dock + w) / Math.max(1, height);
     }
@@ -526,12 +599,12 @@ public class ChatBubbleScreen extends ChatScreen {
     }
 
     private void rebuildLayout() {
-        int physicalW = ChatBubbleConfig.PANEL_WIDTH.get();
+        int physicalW = resizingPanel ? draggedWidth : ChatBubbleConfig.PANEL_WIDTH.get();
         double guiScale = viewport.pixels();
-        panelW = computePanelWidth(physicalW, guiScale, width, panelX, ChatBubbleConfig.PANEL_FULLSCREEN.get());
+        panelW = computePanelWidth(physicalW, guiScale, width, panelX, !resizingPanel && ChatBubbleConfig.PANEL_FULLSCREEN.get());
         titleY = 0;
-        msgTop = titleY + TITLE_H + UiTokens.SM;
-        barTop = height - BAR_H;
+        msgTop = titleY + TITLE_H + ComposerLayout.messageInset(ComposerLayout.CONVERSATION_RADIUS);
+        barTop = height - BAR_H - ComposerLayout.bottomInset(ComposerLayout.CONVERSATION_RADIUS);
         msgBottom = Math.max(0, barTop - ComposerLayout.GUTTER - UiTokens.SM);
 
         int ibY = composer().editorY() - UiTokens.TIGHT;
@@ -556,11 +629,13 @@ public class ChatBubbleScreen extends ChatScreen {
     private static final int SIDEBAR_SEARCH_H = ComposerLayout.SEARCH_HEIGHT;
 
     private void renderSidebar(GuiGraphics g, int mouseX, int mouseY, float alpha) {
+        rows = sidebarRows();
+        sidebarPane.tick(sidebarMaxScroll, com.niuqu.e33chat.config.ChatBubbleConfig.ANIMATION_ENABLED.get());
         sidebarMaxScroll = ChatSidebar.render(g, font, mouseX, mouseY, c(), panelW,
             msgBottom > 0 ? msgBottom : height - BAR_H, whisperPartner,
             iconTex("public_icon"), iconTex("private_tip"),
-            sidebarSearchBox, sidebarScrollOffset, sidebarMaxScroll, alpha, height, feedback);
-        if (sidebarScrollOffset > sidebarMaxScroll) sidebarScrollOffset = sidebarMaxScroll;
+            sidebarSearchBox, sidebarPane.offset(), sidebarMaxScroll, alpha, height, feedback, rows, listWidth);
+        if (sidebarPane.offset() > sidebarMaxScroll) sidebarPane.setOffset(sidebarMaxScroll);
     }
 
     private void insertMention(String name) {
@@ -624,12 +699,12 @@ public class ChatBubbleScreen extends ChatScreen {
         searchHighlightIndex = -1;
         if (text.isEmpty()) return;
         String lower = text.toLowerCase();
-        var msgs = ChatMessageStore.getMessages();
+        var msgs = ChatMessageStore.conversation(whisperPartner);
         for (int i = 0; i < msgs.size(); i++) {
             var msg = msgs.get(i);
             if (msg == null) continue;
             if (msg.content().getString().toLowerCase().contains(lower)
-                || msg.senderName().getString().toLowerCase().contains(lower))
+                || (msg.senderName() != null && msg.senderName().getString().toLowerCase().contains(lower)))
                 searchMatches.add(i);
         }
         if (!searchMatches.isEmpty()) {
@@ -641,10 +716,17 @@ public class ChatBubbleScreen extends ChatScreen {
 
     @Override
     public void tick() {
+        if (settingsOpenAt != 0 && !closing && net.minecraft.Util.getMillis() >= settingsOpenAt) {
+            settingsOpenAt = 0;
+            minecraft.setScreen(new ChatBubbleConfigScreen(this));
+            return;
+        }
         if (copyToastTicks > 0) copyToastTicks--;
         if (copyToastTicks <= 0) toastText = null;
         settingsMenu.maybeExpire(net.minecraft.Util.getMillis());
+        finishPopupClose(previewClose, UiTokens.POPUP_CLOSE_MS, () -> { previewClose = 0; preview.close(); });
         finishPopupClose(presetsClose, () -> { presetsClose = 0; presetsOpen = false; });
+        finishPopupClose(contextClose, this::hideContext);
         finishPopupClose(settingsCloseStart, () -> { settingsCloseStart = 0; settingsMenu.visible = false; });
         finishPopupClose(emojiCloseStart, () -> { emojiCloseStart = 0; emojiPanel.visible = false; });
         finishPopupClose(quickCloseStart, () -> {
@@ -666,25 +748,12 @@ public class ChatBubbleScreen extends ChatScreen {
 
     private float getAnimProgress() {
         if (!ChatBubbleConfig.ANIMATION_ENABLED.get()) return 1.0f;
-        AnimationStyle style = ChatBubbleConfig.PANEL_ANIM_STYLE.get();
-        if (style == AnimationStyle.NONE) return 1.0f;
         long elapsed = net.minecraft.Util.getMillis() - animStart;
         float t = Mth.clamp((float) elapsed / ANIM_MS, 0f, 1f);
-        if (closing) return closePanelFrom * (1f - t * t);
-        return Animation.styleCurve(style, t);
+        return closing ? closePanelFrom * ComposerLayout.slide(1 - t) : ComposerLayout.slide(t);
     }
 
-    // 上下栏背景透明度：跟面板开合动画同步（150ms），但用线性曲线——
-    // easeOutCubic 前 75ms 就到 87% 不透明，观感=瞬间出现（2.3.13 用户反馈）。
-    private float getBarAlpha() {
-        if (!ChatBubbleConfig.ANIMATION_ENABLED.get()) return 1.0f;
-        AnimationStyle style = ChatBubbleConfig.PANEL_ANIM_STYLE.get();
-        if (style == AnimationStyle.NONE) return 1.0f;
-        long elapsed = net.minecraft.Util.getMillis() - animStart;
-        float t = Mth.clamp((float) elapsed / ANIM_MS, 0f, 1f);
-        if (closing) return closeBarsFrom * (1f - t);
-        return t;
-    }
+    private float getBarAlpha() { return getAnimProgress(); }
 
     // Popup open/close animation (D07-6: closing is no longer instant; 2.4.5:
     // close replays the open curve in reverse). Open 200ms, close 150ms.
@@ -695,13 +764,39 @@ public class ChatBubbleScreen extends ChatScreen {
     private UiFeedback.PopupPose groupPose = UiFeedback.PopupPose.HIDDEN;
     private UiFeedback.PopupPose presetsPose = UiFeedback.PopupPose.HIDDEN;
 
+    private void openContext(boolean avatar) {
+        contextStart = net.minecraft.Util.getMillis();
+        contextClose = 0;
+        contextPose = UiFeedback.PopupPose.HIDDEN;
+        var msg = avatar ? ChatMessageStore.getMessageAt(contextAvatarIndex) : null;
+        boolean blocked = msg != null && BlockList.isPlayerBlocked(msg.rawPlayerName(), msg.senderName(), ChatBubbleConfig.BLOCKED_PLAYERS.get());
+        String[] keys = avatar ? new String[]{ChatMessageStore.useTpa() ? "tpa" : "tp", "whisper", blocked ? "unblock" : "block", "profile"}
+                               : new String[]{"copy", "quote"};
+        contextWidth = ComposerLayout.menuWidth(panelW, key -> UiLabel.labelWidth(
+                Component.translatable("e33chat.context." + key).getString(), DesktopLabels.Style.LABEL), keys);
+    }
+
+    private void hideContext() {
+        contextMsgIndex = contextAvatarIndex = -1;
+        contextClose = 0;
+        contextPose = UiFeedback.PopupPose.HIDDEN;
+    }
+
+    private void closeContext() {
+        if (contextClose == 0) beginPopupClose(time -> contextClose = time, this::hideContext);
+    }
+
     private void updatePopupPoses() {
-        AnimationStyle style = ChatBubbleConfig.POPUP_ANIM_STYLE.get();
+        contextPose = contextMsgIndex >= 0 || contextAvatarIndex >= 0
+                ? feedback.context(contextStart, contextClose)
+                : UiFeedback.PopupPose.HIDDEN;
+        AnimationStyle style = AnimationStyle.SLIDE;
         settingsPose = settingsMenu.visible ? feedback.popup(style, settingsAnimStart, settingsCloseStart, width, height) : UiFeedback.PopupPose.HIDDEN;
         emojiPose = emojiPanel.visible ? feedback.popup(style, emojiAnimStart, emojiCloseStart, width, height) : UiFeedback.PopupPose.HIDDEN;
         quickPose = quickChatPanel.visible ? feedback.popup(style, quickAnimStart, quickCloseStart, width, height) : UiFeedback.PopupPose.HIDDEN;
         searchPose = searchPanel.visible ? feedback.popup(style, searchAnimStart, searchCloseStart, width, height) : UiFeedback.PopupPose.HIDDEN;
         groupPose = groupBrowser.visible ? feedback.popup(style, groupAnimStart, groupCloseStart, width, height) : UiFeedback.PopupPose.HIDDEN;
+        previewPose = preview.active() ? feedback.preview(style, previewStart, previewClose) : UiFeedback.PopupPose.HIDDEN;
         presetsPose = presetsOpen ? feedback.popup(style, presetsStart, presetsClose, width, height) : UiFeedback.PopupPose.HIDDEN;
     }
 
@@ -719,8 +814,7 @@ public class ChatBubbleScreen extends ChatScreen {
 
     /** 开始弹层关闭动画（D07-6）：动画关/风格 NONE 时立即隐藏，否则 150ms 后由 tick 隐藏。 */
     private void beginPopupClose(java.util.function.LongConsumer setCloseStart, Runnable hide) {
-        if (!ChatBubbleConfig.ANIMATION_ENABLED.get()
-                || ChatBubbleConfig.POPUP_ANIM_STYLE.get() == AnimationStyle.NONE) {
+        if (!ChatBubbleConfig.ANIMATION_ENABLED.get()) {
             setCloseStart.accept(0);
             hide.run();
             return;
@@ -734,23 +828,23 @@ public class ChatBubbleScreen extends ChatScreen {
 
     /** tick 调用：关闭动画到期后真正隐藏（D07-6）。 */
     private void finishPopupClose(long closeStart, Runnable hide) {
-        if (closeStart > 0 && net.minecraft.Util.getMillis() - closeStart >= UiTokens.POPUP_CLOSE_MS) {
+        finishPopupClose(closeStart, UiTokens.POPUP_CLOSE_MS, hide);
+    }
+
+    private void finishPopupClose(long closeStart, int duration, Runnable hide) {
+        if (closeStart > 0 && net.minecraft.Util.getMillis() - closeStart >= duration) {
             hide.run();
         }
     }
 
     private float getSidebarAnimProgress() {
         if (!ChatBubbleConfig.ANIMATION_ENABLED.get()) return sidebarOpen ? 1f : 0f;
-        AnimationStyle style = ChatBubbleConfig.PANEL_ANIM_STYLE.get();
-        // Hamburger toggle always slides, regardless of the panel animation style
         if (sidebarAnimating) {
             long elapsed = net.minecraft.Util.getMillis() - sidebarAnimStart;
             float t = Mth.clamp((float) elapsed / ComposerLayout.SLIDE_MS, 0f, 1f);
             float progress = ComposerLayout.slide(t);
             return sidebarTargetOpen ? progress : 1.0f - progress;
         }
-        // FADE/NONE have no horizontal displacement: the sidebar fades in place.
-        if (style == AnimationStyle.FADE || style == AnimationStyle.NONE) return sidebarOpen ? 1f : 0f;
         if (!sidebarOpen) return 0f;
         return getAnimProgress();
     }
@@ -763,8 +857,8 @@ public class ChatBubbleScreen extends ChatScreen {
 
     private int sidebarOffset(int panelOffset) {
         if (!sidebarAnimating) return panelOffset;
-        int revealed = ComposerLayout.fitsSidebar(width) ? panelX : Math.round(getSidebarAnimProgress() * SIDEBAR_W);
-        return panelOffset + revealed - SIDEBAR_W;
+        int revealed = ComposerLayout.fitsSidebar(width) ? panelX : Math.round(getSidebarAnimProgress() * sidebarWidth());
+        return panelOffset + revealed - sidebarWidth();
     }
 
     private void tickSidebarAnimation() {
@@ -775,15 +869,15 @@ public class ChatBubbleScreen extends ChatScreen {
             sidebarAnimating = false;
             sidebarOpen = sidebarTargetOpen;
             if (ComposerLayout.fitsSidebar(width)) sidebarPreferred = sidebarOpen;
-            panelX = sidebarOpen && ComposerLayout.fitsSidebar(width) ? SIDEBAR_W : 0;
-            sidebarSearchBox.setX(ComposerLayout.RAIL + UiTokens.SECTION);
+            panelX = sidebarOpen && ComposerLayout.fitsSidebar(width) ? sidebarWidth() : 0;
+            sidebarSearchBox.setX(ComposerLayout.RAIL + 12);
             sidebarSearchBox.setVisible(sidebarOpen);
             if (!sidebarOpen && sidebarSearchBox.isFocused()) setFocused(input);
             rebuildLayout();
             return;
         }
         float progress = getSidebarAnimProgress();
-        panelX = ComposerLayout.fitsSidebar(width) ? (int) (SIDEBAR_W * progress) : 0;
+        panelX = ComposerLayout.fitsSidebar(width) ? (int) (sidebarWidth() * progress) : 0;
         sidebarSearchBox.setVisible(progress > 0.01f);
         rebuildLayout();
     }
@@ -797,6 +891,14 @@ public class ChatBubbleScreen extends ChatScreen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (preview.active()) {
+            if (keyCode == 256) closePreview();
+            return true;
+        }
+        if (keyCode == 256 && (contextMsgIndex >= 0 || contextAvatarIndex >= 0)) {
+            closeContext();
+            return true;
+        }
         if (presetsOpen && presetsClose == 0) { if (keyCode == 256) closePresets(); return true; }
         // Ctrl+C copies the current drag-selected chat text.
         if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_C && (modifiers & 0x2) != 0
@@ -870,6 +972,10 @@ public class ChatBubbleScreen extends ChatScreen {
             }
         }
 
+        if (keyCode == 256 && contacts && sidebarOpen) {
+            showContacts(false);
+            return true;
+        }
         if (sidebarSearchBox.isFocused()) {
             if (keyCode == 256 || keyCode == 257 || keyCode == 335) {
                 sidebarSearchBox.setFocused(false);
@@ -975,6 +1081,10 @@ public class ChatBubbleScreen extends ChatScreen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (preview.active()) {
+            if (previewClose == 0) preview.scroll(scrollY);
+            return true;
+        }
         if (presetsOpen) return true;
         mouseX = painted.unzoomX(viewport.logical(mouseX));
         mouseY = painted.unzoomY(viewport.logical(mouseY));
@@ -983,8 +1093,8 @@ public class ChatBubbleScreen extends ChatScreen {
         }
         int sidebarX = (int) getSidebarScreenX();
         if ((sidebarOpen || sidebarAnimating)
-            && mouseX >= sidebarX && mouseX < sidebarX + SIDEBAR_W) {
-            sidebarScrollOffset = Mth.clamp(sidebarScrollOffset - (int)(scrollY * 20), 0, sidebarMaxScroll);
+            && mouseX >= sidebarX && mouseX < sidebarX + sidebarWidth()) {
+            sidebarPane.wheel(scrollY, ComposerLayout.ROW + ComposerLayout.ROW_GAP, sidebarMaxScroll, 120);
             return true;
         }
         if (groupBrowser.visible) {
@@ -1019,7 +1129,7 @@ public class ChatBubbleScreen extends ChatScreen {
         lastScrollTime = net.minecraft.Util.getMillis();
         if (scrollbarDragging || scrollY == 0) return true;
         scrollAnimTo = (float) com.niuqu.e33chat.render.SmoothScrollPane.wheelTarget(
-            scrollOffset, scrollAnimTo, scrollAnimActive, scrollY * 40, maxScroll);
+            scrollOffset, scrollAnimTo, scrollAnimActive, scrollY * ChatMessageRenderer.bubbleSizePx(), maxScroll);
         scrollAnimFrom = scrollOffset;
         scrollAnimStart = lastScrollTime;
         scrollAnimDuration = 120;
@@ -1031,7 +1141,7 @@ public class ChatBubbleScreen extends ChatScreen {
     private boolean overComposerPopup(double x, double y) {
         int top = composerTop();
         if (emojiPose.visible() && emojiPanel.contains(emojiPose.x(x), emojiPose.y(y), panelX, panelW, top)
-                || settingsPose.visible() && settingsMenu.visible && ChatSettingsMenu.bounds(panelX, panelW, top).contains(settingsPose.x(x), settingsPose.y(y))
+                || settingsPose.visible() && settingsMenu.visible && settingsMenu.bounds(panelX, panelW, top).contains(settingsPose.x(x), settingsPose.y(y))
                 || searchPose.visible() && searchPanel.isClickOnPanel((int) Math.floor(searchPose.x(x)), (int) Math.floor(searchPose.y(y)), panelX, panelW, top)
                 || groupPose.visible() && groupBrowser.isClickOnPanel(groupPose.x(x), groupPose.y(y))) return true;
         if (!quickPose.visible() || !quickChatPanel.visible) return false;
@@ -1041,6 +1151,13 @@ public class ChatBubbleScreen extends ChatScreen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (preview.active()) {
+            previewButton = button;
+            if (button != 0 || !preview.contains(viewport.logical(mouseX), previewPose.y(viewport.logical(mouseY)))) {
+                closePreview();
+            }
+            return true;
+        }
         mouseX = viewport.logical(mouseX);
         mouseY = viewport.logical(mouseY);
         if (presetsOpen) {
@@ -1059,12 +1176,36 @@ public class ChatBubbleScreen extends ChatScreen {
         }
         mouseX = painted.unzoomX(mouseX);
         mouseY = painted.unzoomY(mouseY);
+        if (contextMsgIndex >= 0 || contextAvatarIndex >= 0) {
+            if (button == 0 && contextClose == 0 && contextPose.visible()) {
+                int y = (int)Math.floor(contextPose.y(mouseY));
+                if (contextAvatarIndex >= 0) handleAvatarContextClick((int)mouseX, y);
+                else handleContextClick((int)mouseX, y);
+            }
+            closeContext();
+            return true;
+        }
         double origX = mouseX; // Editor widgets already carry the slide offset.
         if (isPanelSliding()) mouseX -= currentPanelOffset();
         // Sidebar clicks — route to sidebar for hit detection, Screen handles side effects
         int sidebarX = (int) getSidebarScreenX();
-        boolean overSidebar = (sidebarOpen || sidebarAnimating) && origX >= sidebarX && origX < sidebarX + SIDEBAR_W;
-        if (origX >= sidebarX + SIDEBAR_W && dismissDrawer()) return true;
+        boolean overSidebar = (sidebarOpen || sidebarAnimating) && origX >= sidebarX && origX < sidebarX + sidebarWidth();
+        if (button == 0 && !overSidebar && panelEdge(origX)) {
+            resizingPanel = true;
+            resizeStart = (int) origX;
+            resizeWidth = panelW;
+            draggedWidth = ComposerLayout.draggedPanelWidth(panelW, 0, width - panelX, viewport.pixels());
+            setDragging(true);
+            return true;
+        }
+        if (button == 0 && overSidebar && !sidebarAnimating && origX >= sidebarX + sidebarWidth() - 4) {
+            resizingList = true;
+            resizeStart = (int) origX;
+            resizeWidth = listWidth;
+            setDragging(true);
+            return true;
+        }
+        if (origX >= sidebarX + sidebarWidth() && dismissDrawer()) return true;
         if ((sidebarOpen || sidebarAnimating) && origX >= sidebarX && origX < sidebarX + ComposerLayout.RAIL) {
             if (button == 0) {
                 if (ComposerLayout.themeButton(height).contains(origX - sidebarX, mouseY)) {
@@ -1073,27 +1214,30 @@ public class ChatBubbleScreen extends ChatScreen {
                     return true;
                 }
                 if (ComposerLayout.settings(height).contains(origX - sidebarX, mouseY)) {
-                    minecraft.setScreen(new ChatBubbleConfigScreen(this));
+                    if (ChatBubbleConfig.ANIMATION_ENABLED.get()) {
+                        long now = net.minecraft.Util.getMillis();
+                        feedback.press("rail.settings", now);
+                        settingsOpenAt = now + UiFeedback.PRESS_PEAK_MS;
+                    } else {
+                        minecraft.setScreen(new ChatBubbleConfigScreen(this));
+                    }
                     return true;
                 }
                 if (ComposerLayout.railButton(height, 1).contains(origX - sidebarX, mouseY)) {
-                    feedback.press("rail.search", net.minecraft.Util.getMillis());
+                    feedback.press("rail.profile", net.minecraft.Util.getMillis());
                     settingsMenu.visible = false;
-                    dismissDrawer();
-                    if (searchPanel.visible) closeSearchPanel(); else executeMenuAction(0);
+                    showContacts(true);
                     return true;
                 }
                 if (ComposerLayout.railButton(height, 0).contains(origX - sidebarX, mouseY)) {
                     feedback.press("rail.public_icon", net.minecraft.Util.getMillis());
-                    switchConversation(null);
+                    showContacts(false);
                 }
             }
             return true;
         }
         sidebarX += ComposerLayout.RAIL;
-        if (ChatSidebar.handleMouseClicked(origX, mouseY, whisperPartner, font,
-                sidebarX, sidebarOpen || sidebarAnimating, sidebarSearchBox, sidebarScrollOffset)) {
-            // Search box
+        if ((sidebarOpen || sidebarAnimating) && button == 0 && origX >= sidebarX && origX < sidebarX + listWidth) {
             int searchY = ComposerLayout.SEARCH_Y;
             int searchH = SIDEBAR_SEARCH_H;
             if (mouseY >= searchY && mouseY < searchY + searchH) {
@@ -1111,38 +1255,17 @@ public class ChatBubbleScreen extends ChatScreen {
                 setFocused(input);
             }
 
-            int y = searchY + searchH + ComposerLayout.ROW_GAP;
-            if (mouseY >= y && mouseY < y + SIDEBAR_ITEM_H) {
-                if (button == 0) feedback.holdConversation("public", whisperPartner == null);
-                switchConversation(null);
+            boolean world = rows.world() && mouseY >= SidebarRows.TOP && mouseY < SidebarRows.TOP + ComposerLayout.ROW;
+            String name = rows.hit(mouseY, sidebarPane.offset());
+            if (world || name != null) {
+                feedback.holdConversation(world ? "public" : "player:" + name, java.util.Objects.equals(name, whisperPartner));
+                contacts = false;
+                switchConversation(name);
+                if (name != null) ChatMessageStore.clearUnreadWhisper(name);
                 sidebarSearchBox.setValue("");
                 setFocused(input);
                 scrollToBottom = true;
                 return true;
-            }
-            y += SIDEBAR_ITEM_H + ComposerLayout.ROW_GAP;
-            if (minecraft.player != null && minecraft.player.connection != null) {
-                var players = new ArrayList<>(minecraft.player.connection.getOnlinePlayers());
-                String selfName = minecraft.player.getName().getString();
-                String filter = sidebarSearchBox.getValue().toLowerCase().trim();
-                if (mouseY < y || mouseY >= height) return true;
-                int scrollY = y - sidebarScrollOffset;
-                for (var info : players) {
-                    String name = info.getProfile().getName();
-                    if (name.equals(selfName)) continue;
-                    if (ChatBubbleConfig.isSidebarHidden(name)) continue;
-                    if (!filter.isEmpty() && !name.toLowerCase().contains(filter)) continue;
-                    if (mouseY >= scrollY && mouseY < scrollY + SIDEBAR_ITEM_H) {
-                        if (button == 0) feedback.holdConversation("player:" + name, name.equals(whisperPartner));
-                        switchConversation(name);
-                        ChatMessageStore.clearUnreadWhisper(name);
-                        sidebarSearchBox.setValue("");
-                        setFocused(input);
-                        scrollToBottom = true;
-                        return true;
-                    }
-                    scrollY += SIDEBAR_ITEM_H + ComposerLayout.ROW_GAP;
-                }
             }
         }
         if (overSidebar) return true;
@@ -1185,18 +1308,6 @@ public class ChatBubbleScreen extends ChatScreen {
         }
 
         // Context menu clicks must be handled before dismiss
-        if (button == 0 && contextAvatarIndex >= 0) {
-            handleAvatarContextClick((int) mouseX, (int) mouseY);
-            return true;
-        }
-        if (contextAvatarIndex >= 0) { contextAvatarIndex = -1; return true; }
-
-        if (button == 0 && contextMsgIndex >= 0) {
-            handleContextClick((int) mouseX, (int) mouseY);
-            return true;
-        }
-        if (contextMsgIndex >= 0) { contextMsgIndex = -1; return true; }
-
         // Notification bar clicks
         if (!overPopup && button == 0 && newMessageCount > 0) {
             if (mouseX >= notifCountLeft && mouseX <= notifCountRight
@@ -1205,7 +1316,7 @@ public class ChatBubbleScreen extends ChatScreen {
                 newMessageCount = 0;
                 hasNewMentionOrQuote = false;
                 latestMentionIndex = -1;
-                lastSeenMessageCount = ChatMessageStore.getMessages().size();
+                lastSeenMessageCount = ChatMessageStore.conversation(whisperPartner).size();
                 return true;
             }
             if (hasNewMentionOrQuote && notifMentionLeft >= 0
@@ -1270,8 +1381,8 @@ public class ChatBubbleScreen extends ChatScreen {
                     sidebarOpen = !sidebarOpen;
                     if (ComposerLayout.fitsSidebar(width)) sidebarPreferred = sidebarOpen;
                     sidebarAnimating = false;
-                    panelX = sidebarOpen && ComposerLayout.fitsSidebar(width) ? SIDEBAR_W : 0;
-                    sidebarSearchBox.setX(ComposerLayout.RAIL + UiTokens.SECTION);
+                    panelX = sidebarOpen && ComposerLayout.fitsSidebar(width) ? sidebarWidth() : 0;
+                    sidebarSearchBox.setX(ComposerLayout.RAIL + 12);
                     sidebarSearchBox.setVisible(sidebarOpen);
                     if (!sidebarOpen && sidebarSearchBox.isFocused()) setFocused(input);
                     rebuildLayout();
@@ -1288,6 +1399,7 @@ public class ChatBubbleScreen extends ChatScreen {
                 return true;
             }
             if (ComposerLayout.close(panelX, panelW).contains(mouseX, mouseY)) {
+                feedback.press("close", net.minecraft.Util.getMillis());
                 onClose();
                 return true;
             }
@@ -1313,7 +1425,7 @@ public class ChatBubbleScreen extends ChatScreen {
                         java.io.File f = new java.io.File(emojiText.substring(7));
                         if (f.isFile()) {
                             beginPopupClose(s -> emojiCloseStart = s, () -> emojiPanel.visible = false);
-                            uploadQueue.enqueue(new com.niuqu.e33chat.image.UploadQueue.UploadJob(f, null, null, true, null, currentDraft));
+                            uploadQueue.enqueue(new UploadQueue.UploadJob(f, null, null, true, null, currentDraft));
                         }
                     } else if (emojiText.startsWith("@EMOTE_DEL:")) {
                         java.io.File f = new java.io.File(emojiText.substring(11));
@@ -1432,6 +1544,7 @@ public class ChatBubbleScreen extends ChatScreen {
         }
 
         if (button == 0) {
+            if (openImage(mouseX, mouseY)) return true;
             net.minecraft.network.chat.Style style = getHoveredStyle(mouseX, mouseY);
             if (style != null && style.getClickEvent() != null) {
                 net.minecraft.network.chat.ClickEvent click = style.getClickEvent();
@@ -1505,6 +1618,7 @@ public class ChatBubbleScreen extends ChatScreen {
                 if (mouseX >= avatarX && mouseX < avatarX + Appearance.avatarSize()
                     && mouseY >= avatarY && mouseY < avatarY + Appearance.avatarSize()) {
                     contextAvatarIndex = r[4];
+                    openContext(true);
                     contextAvatarX = (int) mouseX;
                     contextAvatarY = (int) mouseY;
                     return true;
@@ -1517,6 +1631,7 @@ public class ChatBubbleScreen extends ChatScreen {
                 if (mouseX >= r[0] && mouseX <= r[0] + r[2]
                     && mouseY >= r[1] && mouseY <= r[1] + r[3]) {
                     contextMsgIndex = r[4];
+                    openContext(false);
                     contextX = (int) mouseX;
                     contextY = (int) mouseY;
                     return true;
@@ -1544,10 +1659,27 @@ public class ChatBubbleScreen extends ChatScreen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (preview.active()) {
+            if (previewClose != 0 || button != 0 || previewButton != button) return true;
+            preview.drag(dragX / viewport.poseScale(), dragY / viewport.poseScale());
+            return true;
+        }
         mouseX = painted.unzoomX(viewport.logical(mouseX));
         mouseY = painted.unzoomY(viewport.logical(mouseY));
         dragX = viewport.logical(dragX) / painted.scale();
         dragY = viewport.logical(dragY) / painted.scale();
+        if (resizingPanel) {
+            draggedWidth = ComposerLayout.draggedPanelWidth(resizeWidth, (int) mouseX - resizeStart, width - panelX, viewport.pixels());
+            rebuildLayout();
+            return true;
+        }
+        if (resizingList) {
+            listWidth = ComposerLayout.listWidth(width, resizeWidth + (int) mouseX - resizeStart);
+            panelX = ComposerLayout.fitsSidebar(width) ? sidebarWidth() : 0;
+            sidebarSearchBox.setWidth(Math.max(1, listWidth - 24));
+            rebuildLayout();
+            return true;
+        }
         if (textSelection.isDragActive()) {
             double mx = mouseX;
             if (isPanelSliding()) mx -= currentPanelOffset();
@@ -1601,6 +1733,31 @@ public class ChatBubbleScreen extends ChatScreen {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (previewButton == button) {
+            previewButton = -1;
+            return true;
+        }
+        if (preview.active()) return true;
+        if (button == 0 && resizingPanel) {
+            resizingPanel = false;
+            setDragging(false);
+            if (panelW != resizeWidth) {
+                ChatBubbleConfig.PANEL_WIDTH.set(draggedWidth);
+                ChatBubbleConfig.PANEL_FULLSCREEN.set(false);
+                com.niuqu.e33chat.ChatBubbleMod.saveClientConfig();
+            }
+            rebuildLayout();
+            return true;
+        }
+        if (button == 0 && resizingList) {
+            resizingList = false;
+            setDragging(false);
+            if (listWidth != resizeWidth) {
+                ChatBubbleConfig.SIDEBAR_WIDTH.set(listWidth);
+                com.niuqu.e33chat.ChatBubbleMod.saveClientConfig();
+            }
+            return true;
+        }
         if (button == 0) feedback.releaseConversation();
         mouseX = painted.unzoomX(viewport.logical(mouseX));
         mouseY = painted.unzoomY(viewport.logical(mouseY));
@@ -1674,7 +1831,7 @@ public class ChatBubbleScreen extends ChatScreen {
                 emojiPanel.visible = true;
                 emojiAnimStart = net.minecraft.Util.getMillis();
                 showMentions = false;
-                emojiPanel.scroll = 0;
+                emojiPanel.resetScroll();
             } else {
                 beginPopupClose(s -> emojiCloseStart = s, () -> emojiPanel.visible = false);
             }
@@ -1713,7 +1870,7 @@ public class ChatBubbleScreen extends ChatScreen {
             String l = p.getFileName().toString().toLowerCase();
             if (l.endsWith(".png") || l.endsWith(".jpg") || l.endsWith(".jpeg")
                     || l.endsWith(".gif") || l.endsWith(".bmp")) {
-                uploadQueue.enqueue(new com.niuqu.e33chat.image.UploadQueue.UploadJob(p.toFile(), null, null, false, null, currentDraft));
+                uploadQueue.enqueue(new UploadQueue.UploadJob(p.toFile(), null, null, false, null, currentDraft));
                 // The OS drop can steal window focus; give it back to the chat input
                 // so typing keeps working right after a drag.
                 Minecraft.getInstance().execute(() -> setFocused(input));
@@ -1735,7 +1892,7 @@ public class ChatBubbleScreen extends ChatScreen {
         com.niuqu.e33chat.image.ImageLoader.executor().execute(() -> {
             LocalImageSource.PreparedImage prep = readClipboard();
             if (prep == null) return; // no image in clipboard — let vanilla paste text
-            minecraft.execute(() -> uploadQueue.enqueue(new com.niuqu.e33chat.image.UploadQueue.UploadJob(null, prep.bytes(), "clipboard", false, null, conversation)));
+            minecraft.execute(() -> uploadQueue.enqueue(new UploadQueue.UploadJob(null, prep.bytes(), "clipboard", false, null, conversation)));
         });
     }
 
@@ -1749,45 +1906,45 @@ public class ChatBubbleScreen extends ChatScreen {
 
     private void handleContextClick(int mx, int my) {
         int menuH = ChatContextMenus.CTX_ITEM_H * 2 + UiTokens.MESSAGE_MENU_GAP;
-        int menuX = ChatContextMenus.menuX(contextX, panelX, panelW);
+        int menuX = ComposerLayout.menuLeft(contextX, panelX, panelW, contextWidth);
         int menuY = ComposerLayout.menuTop(contextY, menuH, msgTop, height);
 
-        if (ChatContextMenus.isOverItem(mx, my, menuX, menuY, ChatContextMenus.CTX_ITEM_H)) {
+        if (ChatContextMenus.isOverItem(mx, my, contextWidth, menuX, menuY, ChatContextMenus.CTX_ITEM_H)) {
             ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(contextMsgIndex);
             if (msg != null) {
                 minecraft.keyboardHandler.setClipboard(msg.content().getString());
                 showToast("e33chat.toast.copied");
             }
-        } else if (ChatContextMenus.isOverItem(mx, my, menuX,
+        } else if (ChatContextMenus.isOverItem(mx, my, contextWidth, menuX,
             menuY + ChatContextMenus.CTX_ITEM_H + UiTokens.MESSAGE_MENU_GAP, ChatContextMenus.CTX_ITEM_H)) {
             chooseReply(contextMsgIndex);
         }
-        contextMsgIndex = -1;
+
     }
 
     private void handleAvatarContextClick(int mx, int my) {
         int menuH = ChatContextMenus.CTX_ITEM_H * 4 + 3 * UiTokens.AVATAR_MENU_GAP;
-        int menuX = ChatContextMenus.menuX(contextAvatarX, panelX, panelW);
+        int menuX = ComposerLayout.menuLeft(contextAvatarX, panelX, panelW, contextWidth);
         int menuY = ComposerLayout.menuTop(contextAvatarY, menuH, msgTop, height);
 
         ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(contextAvatarIndex);
         String name = msg != null ? msg.rawPlayerName() : null;
         if (name == null || name.isEmpty()) { contextAvatarIndex = -1; return; }
 
-        if (ChatContextMenus.isOverItem(mx, my, menuX, menuY, ChatContextMenus.CTX_ITEM_H)) {
+        if (ChatContextMenus.isOverItem(mx, my, contextWidth, menuX, menuY, ChatContextMenus.CTX_ITEM_H)) {
             minecraft.player.connection.sendCommand((ChatMessageStore.useTpa() ? "tpa " : "tp ") + name);
-        } else if (ChatContextMenus.isOverItem(mx, my, menuX,
+        } else if (ChatContextMenus.isOverItem(mx, my, contextWidth, menuX,
             menuY + ChatContextMenus.CTX_ITEM_H + UiTokens.AVATAR_MENU_GAP, ChatContextMenus.CTX_ITEM_H)) {
             openWhisper(name);
-        } else if (ChatContextMenus.isOverItem(mx, my, menuX,
+        } else if (ChatContextMenus.isOverItem(mx, my, contextWidth, menuX,
             menuY + ChatContextMenus.CTX_ITEM_H * 2 + 2 * UiTokens.AVATAR_MENU_GAP, ChatContextMenus.CTX_ITEM_H)) {
             toggleBlockedPlayer();
-        } else if (ChatContextMenus.isOverItem(mx, my, menuX,
+        } else if (ChatContextMenus.isOverItem(mx, my, contextWidth, menuX,
             menuY + ChatContextMenus.CTX_ITEM_H * 3 + 3 * UiTokens.AVATAR_MENU_GAP, ChatContextMenus.CTX_ITEM_H)) {
             // 2.4.10 玩家资料卡：关闭菜单后叠加打开（parent 回聊天界面）
             minecraft.setScreen(new com.niuqu.e33chat.ui.PlayerProfileScreen(this, name));
         }
-        contextAvatarIndex = -1;
+
     }
 
     // 屏蔽/取消屏蔽右键菜单目标玩家：名单即时生效 + 从消息列表清掉历史 +
@@ -1818,12 +1975,15 @@ public class ChatBubbleScreen extends ChatScreen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        var glassBefore = com.niuqu.e33chat.config.ChatBubbleConfig.GLASS_MODE.get().enter();
+        var glassBefore = com.niuqu.e33chat.config.ChatBubbleConfig.layers().enter();
         var previous = viewport.enter();
         g.pose().pushPose();
         try {
             g.pose().scale(viewport.poseScale(), viewport.poseScale(), 1f);
-            renderInterface(g, viewport.pointer(mouseX), viewport.pointer(mouseY), partialTick);
+            g.pose().pushPose();
+            renderInterface(g, preview.active() ? -10000 : viewport.pointer(mouseX), preview.active() ? -10000 : viewport.pointer(mouseY), partialTick);
+            g.pose().popPose();
+            if (preview.active()) renderPreview(g);
         } finally {
             g.pose().popPose();
             UiViewport.restore(previous);
@@ -1834,6 +1994,7 @@ public class ChatBubbleScreen extends ChatScreen {
     private UiViewport viewport;
 
     @Override public boolean charTyped(char ch, int modifiers) {
+        if (preview.active()) return true;
         return presetsOpen || super.charTyped(ch, modifiers);
     }
 
@@ -1843,53 +2004,60 @@ public class ChatBubbleScreen extends ChatScreen {
         tickSidebarAnimation();
 
         float anim = getAnimProgress();
-        AnimationStyle pstyle = ChatBubbleConfig.PANEL_ANIM_STYLE.get();
         var glass = GlassMode.current();
         float opacity = ChatBubbleConfig.PANEL_OPACITY.get() / 100f;
-        float panelOpacity = opacity * anim * glass.canvas;
-        // Blur once; the title and conversation both start at the moving dock edge.
+        float panelOpacity = opacity * anim;
 
-        int panelOffset = pstyle == AnimationStyle.SLIDE ? ComposerLayout.panelOffset(panelX + panelW, anim) : 0;
-        boolean zoom = (pstyle == AnimationStyle.ZOOM) && anim < 1f;
-        float panelScale = 1f;
-        if (zoom) panelScale = 0.8f + 0.2f * Animation.easeOutBack(anim);
-        painted = new ComposerLayout.PanelPose(panelOffset, panelScale, (panelX + panelW) / 2f, height / 2f);
+        int panelOffset = ComposerLayout.panelOffset(panelX + panelW, anim);
+        painted = new ComposerLayout.PanelPose(panelOffset, 1, 0, 0);
         int screenX = presetsOpen ? -10000 : (int) Math.floor(painted.unzoomX(pointerX));
         int mouseY = presetsOpen ? -10000 : (int) Math.floor(painted.unzoomY(pointerY));
         paintedSidebarX = sidebarOffset(panelOffset);
-        boolean sidebarHot = (sidebarOpen || sidebarAnimating) && screenX >= paintedSidebarX && screenX < paintedSidebarX + SIDEBAR_W;
+        boolean sidebarHot = (sidebarOpen || sidebarAnimating) && screenX >= paintedSidebarX && screenX < paintedSidebarX + sidebarWidth();
+        resizePointer(resizingPanel || resizingList || panelEdge(screenX) || (sidebarHot && !sidebarAnimating && screenX >= paintedSidebarX + sidebarWidth() - 4));
         int mouseX = sidebarHot ? -10000 : screenX - panelOffset;
 
-        if (ChatBubbleConfig.BLUR_ENABLED.get() && (panelOpacity < 0.999f || sidebarOpen || sidebarAnimating) && !zoom) {
-            // One backdrop pass: never blur chat text beneath the sliding sidebar.
-            int visibleWidth = panelOffset + panelX + panelW;
-            if (visibleWidth > 0) BlurRenderer.blurPanel(visibleWidth, height);
-        }
+
 
         g.pose().pushPose();
         g.pose().translate(panelOffset, 0, 0);
-        if (zoom) {
-            float cx = (panelX + panelW) / 2f;
-            g.pose().translate(cx, height / 2f, 0);
-            g.pose().scale(panelScale, panelScale, 1f);
-            g.pose().translate(-cx, -height / 2f, 0);
-        }
 
         // Paint the dock and header once, so their shared corner never blends twice.
-        float sideAlpha = pstyle == AnimationStyle.FADE || zoom ? anim : 1f;
+        float sideAlpha = anim;
         boolean docked = ComposerLayout.fitsSidebar(width) && (sidebarOpen || sidebarAnimating);
         int shellLeft = docked ? paintedSidebarX - panelOffset + ComposerLayout.RAIL : panelX;
-        RoundRectRenderer.rect(g, shellLeft, 0, panelX + panelW, height,
-                ChatBubbleTheme.alphaBlend(c().sidebarBg(), Math.round(glass.chromeAlpha(UiFeedback.SIDEBAR_ALPHA) * sideAlpha)));
-        var body = composer().conversation();
+        var body = composer().conversation(height);
         com.niuqu.e33chat.render.PanelBackground.ensureLoaded();
-        ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.PANEL_BG),
-                body.x(), body.y(), body.w(), body.h(), glass.conversationLayer(opacity) * anim);
-        int left = docked ? shellLeft - ComposerLayout.RAIL : panelX;
-        if (docked) RoundRectRenderer.fill(g, left, 0, shellLeft, height, 0,
-                ChatBubbleTheme.alphaBlend(c().railBg(), (int)(255 * glass.rail * sideAlpha)));
         float wallpaperAlpha = sideAlpha * ChatBubbleConfig.PANEL_BG_OPACITY.get() / 100f;
-        com.niuqu.e33chat.render.PanelBackground.draw(g, left, 0, panelX + panelW - left, height, wallpaperAlpha);
+        // Sample the world and wallpaper once, before either pane or any of its edges.
+        int left = docked ? shellLeft - ComposerLayout.RAIL : panelX;
+        int right = panelX + panelW;
+        if (!docked && (sidebarOpen || sidebarAnimating)) {
+            right = Math.max(right, paintedSidebarX - panelOffset + sidebarWidth());
+        }
+        boolean wallpaper = wallpaperAlpha > .003f && com.niuqu.e33chat.render.PanelBackground.available();
+        int visibleWidth = panelOffset + right;
+        if (ChatBubbleConfig.BLUR_ENABLED.get() && visibleWidth > 0) {
+            g.flush();
+            BlurRenderer.blurPanel(visibleWidth, height);
+        }
+        // The wallpaper belongs above the blurred world layer. Drawing it before Kawase
+        // would make its pixels part of the blur source and make opacity look like haze.
+        if (wallpaper) com.niuqu.e33chat.render.PanelBackground.draw(g, left, 0, right - left, height, wallpaperAlpha);
+
+        int shell = ChatBubbleTheme.alphaBlend(c().sidebarBg(), Math.round(glass.chromeAlpha() * sideAlpha));
+        RoundRectRenderer.rect(g, shellLeft, 0, panelX + panelW, body.y(), shell);
+        RoundRectRenderer.rect(g, shellLeft, body.y(), body.x(), height, shell);
+        RoundRectRenderer.rect(g, body.x() + body.w(), body.y(), panelX + panelW, height, shell);
+        RoundRectRenderer.rect(g, body.x(), body.y() + body.h(), body.x() + body.w(), height, shell);
+        var panelTexture = UiTextureManager.rl(UiElement.PANEL_BG);
+        if (ColoredTextureRenderer.overridden(panelTexture)) {
+            ColoredTextureRenderer.drawWithAlpha(g, panelTexture, body.x(), body.y(), body.w(), body.h(), panelOpacity);
+        } else {
+            RoundRectRenderer.conversation(g, body, ChatBubbleTheme.fade(c().panelBg(), panelOpacity), shell);
+        }
+        if (docked) RoundRectRenderer.fill(g, left, 0, shellLeft, height, 0,
+                ChatBubbleTheme.alphaBlend(c().railBg(), (int)(255 * glass.rail() * sideAlpha)));
 
         renderTitleBar(g, mouseX, mouseY);
         refreshConversation();
@@ -1914,8 +2082,10 @@ public class ChatBubbleScreen extends ChatScreen {
         }
         g.pose().translate(0, 0, 50);
         renderNotificationBar(g, covered ? -10000 : mouseX, covered ? -10000 : mouseY);
-        renderContextMenu(g, mouseX, mouseY);
-        renderAvatarContextMenu(g, mouseX, mouseY);
+        renderPopupWithAnim(g, contextPose, mouseX, mouseY, (alpha, px, py) -> {
+            renderContextMenu(g, px, py);
+            renderAvatarContextMenu(g, px, py);
+        });
         renderToast(g);
         renderBottomBar(g, mouseX, mouseY);
         renderChoices(g, mouseX, mouseY);
@@ -1945,17 +2115,17 @@ public class ChatBubbleScreen extends ChatScreen {
             groupBrowser.render(g, px, py, font, c(), panelX, panelW, composerTop(), groupCreateInput, a);
             if (groupBrowser.visible && groupCreateInput != null) groupCreateInput.renderPopup(g, px, py, a, partialTick);
         });
+        String menuTooltip = feedback.menuTooltip();
+        if (menuTooltip != null) {
+            UiLabel.tooltip(g, java.util.List.of(Component.literal(menuTooltip).getVisualOrderText()),
+                mouseX + UiTokens.MD, mouseY - UiTokens.MD, panelX, panelX + panelW);
+        }
         g.pose().popPose();
 
         g.pose().popPose();
 
         // Sidebar on top of chat panel, with its own slide animation
         g.pose().pushPose();
-        if (zoom) {
-            g.pose().translate(painted.centerX(), painted.centerY(), 0);
-            g.pose().scale(panelScale, panelScale, 1f);
-            g.pose().translate(-painted.centerX(), -painted.centerY(), 0);
-        }
         input.setX(inputX + panelOffset);
         g.pose().translate(0, 0, 55);
         drawEditor(g);
@@ -1963,41 +2133,28 @@ public class ChatBubbleScreen extends ChatScreen {
 
         if (sidebarOpen || sidebarAnimating) {
             g.pose().pushPose();
-            // ZOOM: the sidebar scales with the panel around the panel center
-            if (zoom) {
-                float cx = (panelX + panelW) / 2f;
-                g.pose().translate(cx, height / 2f, 0);
-                g.pose().scale(panelScale, panelScale, 1f);
-                g.pose().translate(-cx, -height / 2f, 0);
-            }
             int sidebarOffset = paintedSidebarX;
             g.pose().translate(sidebarOffset, 0, 100);
             // Per-element alpha (vanilla blit ignores setShaderColor; the sidebar
             // fades its own textures through ChatSidebar's alpha path)
             // Dock toggles only translate. A whole-screen fade still affects both surfaces.
             if (!docked) {
-                // A narrow drawer owns its backdrop while covering the conversation.
+                // A narrow drawer shares the same backdrop as the conversation.
                 RoundRectRenderer.fill(g, 0, 0, ComposerLayout.RAIL, height, 0,
-                        ChatBubbleTheme.alphaBlend(c().railBg(), (int)(255 * glass.rail * sideAlpha)));
-                RoundRectRenderer.rect(g, ComposerLayout.RAIL, 0, SIDEBAR_W, height,
-                        ChatBubbleTheme.alphaBlend(c().sidebarBg(), Math.round(glass.chromeAlpha(UiFeedback.SIDEBAR_ALPHA) * sideAlpha)));
-                com.niuqu.e33chat.render.PanelBackground.draw(g, 0, 0, SIDEBAR_W, height, wallpaperAlpha);
+                        ChatBubbleTheme.alphaBlend(c().railBg(), (int)(255 * glass.rail() * sideAlpha)));
+                RoundRectRenderer.rect(g, ComposerLayout.RAIL, 0, sidebarWidth(), height,
+                        ChatBubbleTheme.alphaBlend(c().sidebarBg(), Math.round(glass.chromeAlpha() * sideAlpha)));
             }
             renderRail(g, screenX - sidebarOffset, mouseY, sideAlpha);
             g.pose().translate(ComposerLayout.RAIL, 0, 0);
             renderSidebar(g, screenX - sidebarOffset - ComposerLayout.RAIL, mouseY, sideAlpha);
             g.pose().popPose();
-            sidebarSearchBox.setX(ComposerLayout.RAIL + UiTokens.SECTION + sidebarOffset);
+            sidebarSearchBox.setX(ComposerLayout.RAIL + 12 + sidebarOffset);
         }
 
         g.pose().pushPose();
         g.pose().translate(0, 0, 100);
         g.pose().pushPose();
-        if (zoom) {
-            g.pose().translate(painted.centerX(), painted.centerY(), 0);
-            g.pose().scale(panelScale, panelScale, 1f);
-            g.pose().translate(-painted.centerX(), -painted.centerY(), 0);
-        }
         // 不调 super.render（ChatScreen.render 访问 package-private suggestions，
         // 跨包无法初始化）；复制 Screen.render 的 widgets 遍历渲染
         for (net.minecraft.client.gui.components.Renderable w : this.renderables) {
@@ -2032,11 +2189,7 @@ public class ChatBubbleScreen extends ChatScreen {
     private static final int TAB_H = 16;
 
     /** 页签显示条件：非私聊视图 + 服务器群组功能在线（GroupListPacket 已到达）+ 非单人。 */
-    private boolean tabsVisible() {
-        return whisperPartner == null
-            && com.niuqu.e33chat.chat.GroupChannelState.supported()
-            && !minecraft.isSingleplayer();
-    }
+    private boolean tabsVisible() { return false; }
 
     /** 页签布局：全部 / 世界 / 系统 / 我的群组们 / [+]。返回 {x, w, 标签} 三元组列表。 */
     private java.util.List<Object[]> tabLayout() {
@@ -2059,7 +2212,7 @@ public class ChatBubbleScreen extends ChatScreen {
     }
 
     private void renderTabStrip(GuiGraphics g, int mouseX, int mouseY, int tabY) {
-        String active = com.niuqu.e33chat.chat.GroupChannelState.active();
+        String active = com.niuqu.e33chat.chat.GroupChannelState.TAB_ALL;
         float alpha = getAnimProgress();
         for (Object[] t : tabLayout()) {
             int tx = (Integer) t[0], tw = (Integer) t[1];
@@ -2116,20 +2269,12 @@ public class ChatBubbleScreen extends ChatScreen {
             java.util.Set<ChatMessageStore.ChatMessage> live =
                 java.util.Collections.newSetFromMap(new IdentityHashMap<>());
             live.addAll(ChatMessageStore.getMessages());
-            msgHeightCache.keySet().retainAll(live);
+            msgHeightCache.retainAll(live);
         }
         bubbleRects.clear();
         clickableSpans.clear();
         textSpans.clear();
-        List<ChatMessageStore.ChatMessage> messages;
-        if (whisperPartner != null) {
-            messages = ChatMessageStore.getWhisperMessages(whisperPartner);
-        } else {
-            // 2.4.10: 群组页签过滤（页签不可用时 active() 恒为 TAB_ALL → 原样返回）
-            messages = com.niuqu.e33chat.chat.GroupChannelState.filterMessages(
-                ChatMessageStore.getPublicMessages(),
-                com.niuqu.e33chat.chat.GroupChannelState.active());
-        }
+        List<ChatMessageStore.ChatMessage> messages = ChatMessageStore.conversation(whisperPartner);
 
         // 2.4.10: 群组页签条（占位后移消息视口；无消息也要画，画完再退出）
         int tabStripH = 0;
@@ -2138,6 +2283,7 @@ public class ChatBubbleScreen extends ChatScreen {
             renderTabStrip(g, mouseX, mouseY, msgTop);
         }
         if (messages.isEmpty()) {
+            readingAnchor.reset();
             scrollOffset = maxScroll = messageTotalH = 0;
             scrollAnimActive = scrollbarDragging = false;
             return;
@@ -2160,25 +2306,29 @@ public class ChatBubbleScreen extends ChatScreen {
         if (!visibleMessageAt(mouseX, mouseY)) mouseX = mouseY = -10000;
         int areaH = Math.max(0, effectiveMsgBottom - effectiveMsgTop);
 
-        String lastKey = null;
+        int separatorMinutes = ChatBubbleConfig.TIME_SEPARATOR_MINUTES.get();
+        int messageGap = Appearance.messageGap();
+        boolean hideRepeated = ChatBubbleConfig.HIDE_REPEATED_AVATARS.get();
+        long lastKey = Long.MIN_VALUE;
         ChatMessageStore.ChatMessage prevMsg = null;
         int totalH = 0;
         for (var msg : messages) {
             if (!msg.isSystem()) {
-                String key = timeKey(msg.time());
-                if (lastKey == null || !key.equals(lastKey)) {
+                long key = MessageHeights.timeBucket(msg.time(), separatorMinutes);
+                if (key != lastKey) {
                     lastKey = key;
-                    totalH += TIME_SEP_H + Appearance.messageGap();
+                    totalH += TIME_SEP_H + messageGap;
                     prevMsg = null;
                 }
             }
-            boolean grouped = ChatBubbleConfig.HIDE_REPEATED_AVATARS.get()
+            boolean grouped = hideRepeated
                 && ChatMessageRenderer.isSameGroup(prevMsg, msg);
-            if (prevMsg != null) totalH += grouped ? ChatMessageRenderer.groupedGap(ChatBubbleConfig.MESSAGE_GAP.get()) : ChatBubbleConfig.MESSAGE_GAP.get();
+            if (prevMsg != null) totalH += grouped ? ChatMessageRenderer.groupedGap(messageGap) : messageGap;
+            readingAnchor.measure(msg, totalH);
             totalH += getMsgHeight(msg) - (grouped ? ChatMessageRenderer.NAME_H : 0);
             prevMsg = msg;
         }
-        totalH += ChatBubbleConfig.MESSAGE_GAP.get();
+        totalH += messageGap;
         int prevMaxScroll = maxScroll;
         maxScroll = Math.max(0, totalH - areaH);
         this.messageTotalH = totalH;
@@ -2209,12 +2359,17 @@ public class ChatBubbleScreen extends ChatScreen {
             lastSeenMessageCount = currentMsgCount;
         }
 
-        if (firstRender) {
+        if (readingAnchor.jumpOffset() >= 0) {
+            scrollOffset = readingAnchor.jumpOffset();
+            scrollToBottom = firstRender = scrollAnimActive = false;
+        } else if (firstRender) {
             scrollOffset = maxScroll;
             scrollToBottom = false;
             firstRender = false;
             scrollAnimActive = false;
         } else if (scrollAnimActive) {
+            scrollAnimFrom += readingAnchor.shift();
+            scrollAnimTo = scrollAnimTo >= prevMaxScroll ? maxScroll : scrollAnimTo + readingAnchor.shift();
             float t = ChatBubbleConfig.ANIMATION_ENABLED.get() ? Animation.progress(scrollAnimStart, scrollAnimDuration, false) : 1f;
             scrollOffset = Math.round(scrollAnimFrom + (scrollAnimTo - scrollAnimFrom) * t);
             if (t >= 1.0f) {
@@ -2234,17 +2389,24 @@ public class ChatBubbleScreen extends ChatScreen {
                 scrollAnimDuration = 150;
                 scrollAnimActive = true;
             }
+        } else if (!scrollbarDragging) {
+            scrollOffset += readingAnchor.shift();
         }
+        readingAnchor.reset();
         scrollOffset = Mth.clamp(scrollOffset, 0, maxScroll);
 
         RoundRectRenderer.clip(g, panelX + ComposerLayout.GUTTER, effectiveMsgTop, panelX + panelW - ComposerLayout.GUTTER, effectiveMsgBottom);
+        if (maxScroll > 0) g.flush();
+        var edges = com.niuqu.e33chat.render.ScrollEdgeFade.capture(scrollOffset, maxScroll, viewport.pixels());
 
         List<ChatMessageStore.ChatMessage> fullList = ChatMessageStore.getMessages();
+        long frameTime = System.currentTimeMillis();
+        AnimationStyle messageStyle = ChatBubbleConfig.ANIMATION_ENABLED.get() ? ChatBubbleConfig.MESSAGE_ANIM_STYLE.get() : AnimationStyle.NONE;
         int fullIdx = 0;
         while (fullIdx < fullList.size() && fullList.get(fullIdx) != messages.get(0)) fullIdx++;
 
         int contentY = 0;
-        lastKey = null;
+        lastKey = Long.MIN_VALUE;
         ChatMessageStore.ChatMessage prevRenderMsg = null;
         for (int i = 0; i < messages.size(); i++) {
             var msg = messages.get(i);
@@ -2252,82 +2414,68 @@ public class ChatBubbleScreen extends ChatScreen {
 
             // Time separator
             if (!msg.isSystem()) {
-                String key = timeKey(msg.time());
-                if (lastKey == null || !key.equals(lastKey)) {
+                long key = MessageHeights.timeBucket(msg.time(), separatorMinutes);
+                if (key != lastKey) {
                     lastKey = key;
                     int ssy = effectiveMsgTop + contentY - scrollOffset;
                     if (ssy + TIME_SEP_H > effectiveMsgTop && ssy < effectiveMsgBottom)
                         renderTimeSeparator(g, msg.time(), ssy);
-                    contentY += TIME_SEP_H + Appearance.messageGap();
+                    contentY += TIME_SEP_H + messageGap;
                     prevRenderMsg = null;
                 }
             }
 
             // showAvatar 必须用“上一条消息”比较；先赋值 prevRenderMsg 再比会恒自比（2.3.16 回归）。
             // showAvatar=false 即紧凑分组（2.4.6）：无头像/名字行，高度减 NAME_H，间距收紧
-            boolean showAvatar = !(ChatBubbleConfig.HIDE_REPEATED_AVATARS.get()
+            boolean showAvatar = !(hideRepeated
                 && ChatMessageRenderer.isSameGroup(prevRenderMsg, msg));
             boolean grouped = !showAvatar;
             int h = getMsgHeight(msg) - (grouped ? ChatMessageRenderer.NAME_H : 0);
             if (prevRenderMsg != null) {
-                contentY += grouped ? ChatMessageRenderer.groupedGap(ChatBubbleConfig.MESSAGE_GAP.get()) : ChatBubbleConfig.MESSAGE_GAP.get();
+                contentY += grouped ? ChatMessageRenderer.groupedGap(messageGap) : messageGap;
             }
             int screenY = effectiveMsgTop + contentY - scrollOffset;
             contentY += h;
             prevRenderMsg = msg;
 
-            if (screenY + h <= effectiveMsgTop || screenY >= effectiveMsgBottom) { fullIdx++; continue; }
+            if (screenY >= effectiveMsgBottom) break;
+            if (screenY + h <= effectiveMsgTop) { fullIdx++; continue; }
+            readingAnchor.record(msg, contentY - h, scrollOffset);
 
             // New-message enter animation, staggered 40ms per message from the
             // tail (250ms window, keyed on msg.time()).
             // SLIDE: slide in horizontally — own bubbles from right to left,
             // others from left to right — plus fade. FADE: pure fade, no
             // displacement. ZOOM: scale in around the bubble center with overshoot.
-            float mAlpha = 1f;
-            int mDx = 0;
-            int mDy = 0;
-            float mScale = 1f;
-            if (ChatBubbleConfig.ANIMATION_ENABLED.get()) {
-                AnimationStyle mstyle = ChatBubbleConfig.MESSAGE_ANIM_STYLE.get();
-                if (mstyle != AnimationStyle.NONE) {
-                    int tailIdx = messages.size() - 1 - i;
-                    // msg.time() is epoch millis (System.currentTimeMillis), so the
-                    // "now" side must use the same clock — the MC render clock is
-                    // nanoTime-based and subtracting it yields a huge negative raw.
-                    float raw = (float) (System.currentTimeMillis() - msg.time() - tailIdx * (long)UiFeedback.STAGGER_MS) / (float)UiFeedback.MESSAGE_MS;
-                    if (raw < 1f) {
-                        float curve = Animation.styleCurve(mstyle, raw);
-                        mAlpha = curve;
-                        switch (mstyle) {
-                            case SLIDE -> mDx = Math.round((1f - curve) * 40f) * (msg.isOwn() ? 1 : -1);
-                            case FADE -> { /* pure fade, no displacement */ }
-                            case ZOOM -> mScale = 0.8f + 0.2f * Animation.easeOutBack(curve);
-                            default -> { }
-                        }
-                    }
-                }
+            int tail = messages.size() - 1 - i;
+            long age = frameTime - msg.time() - tail * (long) UiFeedback.STAGGER_MS;
+            var motion = UiFeedback.message(messageStyle, age, msg.isOwn());
+            boolean transform = motion.offset() != 0 || motion.scale() != 1f;
+            if (transform) {
+                g.pose().pushPose();
+                g.pose().translate(motion.offset(), 0, 0);
             }
-            g.pose().pushPose();
-            g.pose().translate(mDx, mDy, 0);
-            if (mScale != 1f) {
-                // Bubble top-left for the ZOOM pivot (mirrors ChatMessageRenderer's layout incl. bubble_size)
-                float bs = ChatMessageRenderer.bubbleScale(font.lineHeight);
-                int zMaxW = panelW - Appearance.avatarSize() - ChatLayout.PAD * 2 - ChatMessageRenderer.BUBBLE_PAD_X * 2 - UiTokens.FRAME;
-                int zW = 0;
-                for (var zl : ChatMessageRenderer.wrapContent(msg.content(), font, ChatMessageRenderer.bubbleWrapWidth(zMaxW, font.lineHeight)))
-                    zW = Math.max(zW, BodyText.width(zl, font));
-                int zBubbleW = (int)((zW + ChatMessageRenderer.BUBBLE_PAD_X * 2) * bs);
-                int zBubbleX = msg.isOwn()
-                    ? panelX + panelW - ChatLayout.PAD - Appearance.avatarSize() - UiTokens.AVATAR_GAP - zBubbleW
-                    : panelX + ChatLayout.PAD + Appearance.avatarSize() + UiTokens.AVATAR_GAP;
-                int zBubbleY = screenY + (grouped ? 0 : 10); // ChatMessageRenderer.NAME_H (package-private)
-                g.pose().translate(zBubbleX + zBubbleW / 2f, zBubbleY, 0);
-                g.pose().scale(mScale, mScale, 1f);
-                g.pose().translate(-(zBubbleX + zBubbleW / 2f), -zBubbleY, 0);
+            if (motion.scale() != 1f) {
+                int maxWidth = panelW - Appearance.avatarSize() - ChatLayout.PAD * 2 - UiTokens.BUBBLE_PAD_X * 2 - UiTokens.FRAME;
+                int wrapWidth = ChatMessageRenderer.bubbleWrapWidth(maxWidth, font.lineHeight);
+                int textWidth = 0;
+                for (var line : ChatMessageRenderer.wrapContent(msg.content(), font, wrapWidth)) textWidth = Math.max(textWidth, BodyText.width(line, font));
+                int bubbleWidth = (int) ((textWidth + UiTokens.BUBBLE_PAD_X * 2) * ChatMessageRenderer.bubbleScale(font.lineHeight));
+                float inset = ChatLayout.PAD + Appearance.avatarSize() + UiTokens.AVATAR_GAP + bubbleWidth / 2f;
+                float pivotX = panelX + (msg.isOwn() ? panelW - inset : inset);
+                int pivotY = screenY + (grouped ? 0 : NAME_H);
+                g.pose().translate(pivotX, pivotY, 0);
+                g.pose().scale(motion.scale(), motion.scale(), 1);
+                g.pose().translate(-pivotX, -pivotY, 0);
             }
-            renderBubble(g, msg, fullIdx, screenY, mouseX, mouseY, mAlpha, showAvatar);
-            g.pose().popPose();
+            renderBubble(g, msg, fullIdx, screenY, mouseX - motion.offset(), mouseY, motion.alpha(), showAvatar,
+                i == searchHighlightIndex);
+            if (transform) g.pose().popPose();
             fullIdx++;
+        }
+        if (edges != null) {
+            g.flush();
+            edges.restore();
         }
         renderScrollbar(g, mouseX, mouseY, effectiveMsgBottom);
         g.disableScissor();
@@ -2341,7 +2489,7 @@ public class ChatBubbleScreen extends ChatScreen {
 
         ChatLayout layout = new ChatLayout(panelX, panelW, titleY, messageTrackTop, msgBottom, barTop, width, height);
         ChatScrollbar.render(g, layout, mouseX, mouseY, maxScroll, messageTotalH, scrollOffset,
-            scrollbarDragging, scrollbarAlpha, effectiveMsgBottom, c().scrollbar());
+            scrollbarDragging, scrollbarAlpha, effectiveMsgBottom, c().scrollbar(), feedback);
     }
 
     private void renderTimeSeparator(GuiGraphics g, long timeMillis, int y) {
@@ -2369,14 +2517,12 @@ public class ChatBubbleScreen extends ChatScreen {
         if (cached != null) return cached;
         int bubbleMaxW = panelW - Appearance.avatarSize() - ChatLayout.PAD * 2
             - ChatMessageRenderer.BUBBLE_PAD_X * 2 - UiTokens.FRAME;
-        int h = ChatMessageRenderer.msgHeight(msg, font, bubbleMaxW, panelW);
-        msgHeightCache.put(msg, h);
-        return h;
+        return ChatMessageRenderer.measure(msg, font, bubbleMaxW, panelW, msgHeightCache);
     }
 
 
     private void renderBubble(GuiGraphics g, ChatMessageStore.ChatMessage msg,
-                               int index, int baseY, int mouseX, int mouseY, float alpha, boolean showAvatar) {
+                               int index, int baseY, int mouseX, int mouseY, float alpha, boolean showAvatar, boolean searchHit) {
         boolean own = msg.isOwn();
         int bubbleMaxW = panelW - Appearance.avatarSize() - ChatLayout.PAD * 2
             - ChatMessageRenderer.BUBBLE_PAD_X * 2 - UiTokens.FRAME;
@@ -2391,7 +2537,7 @@ public class ChatBubbleScreen extends ChatScreen {
         ChatMessageRenderer.renderBubble(g, font, msg, index, baseY, mouseX, mouseY,
             panelX, panelW, ownBg, otherBg, ownFg, otherFg, own,
             ChatBubbleConfig.BUBBLE_CORNER_RADIUS.get(), c(), skin,
-            replyMessage != null ? replyTargetIndex : searchHighlightIndex, bubbleMaxW, bubbleRects, clickableSpans,
+            replyMessage != null ? replyTargetIndex : (searchHit ? index : -1), bubbleMaxW, bubbleRects, clickableSpans,
             textSpans, textSelection, alpha, showAvatar);
     }
 
@@ -2412,6 +2558,60 @@ public class ChatBubbleScreen extends ChatScreen {
 
     private net.minecraft.network.chat.Style findRootClickStyle(net.minecraft.network.chat.Component c) {
         return ChatMessageRenderer.findRootClickStyle(c);
+    }
+
+    private boolean openImage(double x, double y) {
+        if (!visibleMessageAt(x, y)) return false;
+        for (var span : clickableSpans) {
+            var ref = span.image();
+            if (ref == null || !span.contains(x, y)) continue;
+            var animated = ChatMessageRenderer.animatedEntry(ref.url(), ref.name());
+            if (animated == null || !animated.ready()) {
+                if (ChatMessageRenderer.animatedPending(animated)) return true;
+                var entry = ImageLoader.getOrLoad(ref.url());
+                if (entry == null) return true;
+                if (entry.state() == ImageEntry.State.FAILED) {
+                    com.niuqu.e33chat.image.AnimatedImageLoader.retryFailed(ref.url());
+                    animated = ChatMessageRenderer.animatedEntry(ref.url(), ref.name());
+                    if (!ChatMessageRenderer.animatedPending(animated)) ImageLoader.getOrLoad(ref.url(), true);
+                    return true;
+                }
+                if (entry.state() != ImageEntry.State.LOADED) return true;
+            }
+            previewButton = 0;
+            previewStart = net.minecraft.Util.getMillis();
+            previewClose = 0;
+            preview.open(ref);
+            return true;
+        }
+        return false;
+    }
+
+    private void renderPreview(GuiGraphics g) {
+        var ref = preview.source();
+        var animated = ChatMessageRenderer.animatedEntry(ref.url(), ref.name());
+        var entry = animated != null && animated.ready() ? null : ImageLoader.getOrLoad(ref.url());
+        var texture = entry != null ? entry.textureId() : animated == null ? null : animated.texture();
+        if (texture == null) {
+            preview.close();
+            return;
+        }
+        int w = entry == null ? animated.width() : entry.width();
+        int h = entry == null ? animated.height() : entry.height();
+        var box = preview.layout(width, height, w, h);
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 500);
+        g.fill(0, 0, width, height, Math.round(217 * previewPose.alpha()) << 24);
+        g.pose().translate(0, previewPose.dy(), 0);
+        com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+        com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
+        com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1, 1, 1, previewPose.alpha());
+        try {
+            g.blit(texture, box.x(), box.y(), box.w(), box.h(), 0, 0, w, h, w, h);
+        } finally {
+            com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1, 1, 1, 1);
+        }
+        g.pose().popPose();
     }
 
     private boolean visibleMessageAt(double x, double y) {
@@ -2490,6 +2690,7 @@ public class ChatBubbleScreen extends ChatScreen {
     }
 
     private void executeClickAction(double mouseX, double mouseY) {
+        if (openImage(mouseX, mouseY)) return;
         Style style = getHoveredStyle(mouseX, mouseY);
         if (style != null && style.getClickEvent() != null) {
             ClickEvent click = style.getClickEvent();
@@ -2521,7 +2722,7 @@ public class ChatBubbleScreen extends ChatScreen {
 
     private void renderNotificationBar(GuiGraphics g, int mouseX, int mouseY) {
         if (newMessageCount <= 0) return;
-        int notifY = composerTop() - NOTIF_H;
+        int notifY = composerTop() - NOTIF_H - (searchPanel.visible ? ComposerLayout.FIELD + ComposerLayout.GAP : 0);
         ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.DIVIDER), panelX, notifY - 1, panelW, 1, getAnimProgress());
         int idle = c().notificationText();
         int textY = notifY + (NOTIF_H - font.lineHeight) / 2;
@@ -2548,7 +2749,7 @@ public class ChatBubbleScreen extends ChatScreen {
     private void renderContextMenu(GuiGraphics g, int mouseX, int mouseY) {
         if (contextMsgIndex < 0) return;
         ChatContextMenus.renderMessageMenu(g, font, mouseX, mouseY, c(), panelX, panelW,
-            msgTop, height, feedback, iconTex("copy"), iconTex("quote"), contextX, contextY, getAnimProgress());
+            msgTop, height, feedback, contextWidth, iconTex("copy"), iconTex("quote"), contextX, contextY, getAnimProgress() * contextPose.alpha());
     }
 
     private void renderAvatarContextMenu(GuiGraphics g, int mouseX, int mouseY) {
@@ -2558,8 +2759,8 @@ public class ChatBubbleScreen extends ChatScreen {
             && BlockList.isPlayerBlocked(msg.rawPlayerName(), msg.senderName(),
                 ChatBubbleConfig.BLOCKED_PLAYERS.get());
         ChatContextMenus.renderAvatarMenu(g, font, mouseX, mouseY, c(), panelX, panelW,
-            msgTop, height, feedback, iconTex("profile"), iconTex("tp"), iconTex("whisper"), iconTex("block"), isBlocked,
-            contextAvatarX, contextAvatarY, ChatMessageStore.useTpa(), getAnimProgress());
+            msgTop, height, feedback, contextWidth, iconTex("profile"), iconTex("tp"), iconTex("whisper"), iconTex("block"), isBlocked,
+            contextAvatarX, contextAvatarY, ChatMessageStore.useTpa(), getAnimProgress() * contextPose.alpha());
     }
 
     private static final int REPLY_BAR_H = ComposerLayout.CHIP;
@@ -2581,7 +2782,7 @@ public class ChatBubbleScreen extends ChatScreen {
         String preview = sender + ": " + ChatMessageStore.singleLine(target.content().getString());
         UiLabel.draw(g, preview, DesktopLabels.Style.BODY, start, center, cancel.x() - start - UiTokens.SM, color, false);
         float level = feedback.level("replyCancel", UiFeedback.Family.TOOL, cancel.contains(mouseX, mouseY), false);
-        RoundRectRenderer.fill(g, cancel.x(), cancel.y(), cancel.x()+cancel.w(), cancel.y()+cancel.h(),
+        RoundRectRenderer.inset(g, cancel.x(), cancel.y(), cancel.x()+cancel.w(), cancel.y()+cancel.h(),
             UiFeedback.Family.TOOL.radius, ChatBubbleTheme.alphaBlend(c().iconHover(), Math.round(255 * alpha * level)));
         int inset = (cancel.w() - UiFeedback.ICON)/2;
         drawTextureIconAlpha(g, iconTex("close"), cancel.x()+inset, cancel.y()+inset, UiFeedback.ICON, alpha);
@@ -2592,7 +2793,8 @@ public class ChatBubbleScreen extends ChatScreen {
     }
 
     private int messageBottom() {
-        return msgBottom - (newMessageCount > 0 ? NOTIF_H : 0) - (replyTargetIndex >= 0 ? REPLY_BAR_H : 0);
+        return msgBottom - (searchPanel.visible ? ComposerLayout.FIELD + ComposerLayout.GAP : 0)
+                - (newMessageCount > 0 ? NOTIF_H : 0) - (replyTargetIndex >= 0 ? REPLY_BAR_H : 0);
     }
 
     private void clearReply() {
@@ -2618,7 +2820,7 @@ public class ChatBubbleScreen extends ChatScreen {
     private final List<ChatMessageStore.ChatMessage> choices = new ArrayList<>();
 
     private boolean canQuote(ChatMessageStore.ChatMessage msg) {
-        String tab = com.niuqu.e33chat.chat.GroupChannelState.active();
+        String tab = com.niuqu.e33chat.chat.GroupChannelState.TAB_ALL;
         if (whisperPartner == null && com.niuqu.e33chat.chat.GroupChannelState.TAB_SYSTEM.equals(tab)) return false;
         String group = whisperPartner != null || tab == null || com.niuqu.e33chat.chat.GroupChannelState.isPseudoTab(tab) ? null : tab;
         return msg != null && !msg.isSystem() && java.util.Objects.equals(msg.whisperPartner(), whisperPartner)
@@ -2650,12 +2852,25 @@ public class ChatBubbleScreen extends ChatScreen {
 
     // A worker may finish after a tab change. Never inject its result into another conversation.
     private boolean deferUpload(String conversation, String value) {
-        if (conversation.equals(currentDraft) && conversation.equals(draftKey()) && minecraft.screen == this) return false;
+        return deferUpload(conversation, value, null);
+    }
+
+    private boolean deferUpload(String conversation, String value, UploadQueue.UploadJob job) {
         if (minecraft.screen == this) {
             refreshConversation();
+            if (conversation.equals(currentDraft)) return false;
             Draft old = drafts.get(conversation);
-            String text = old == null || old.text().isEmpty() ? value : old.text() + " " + value;
-            drafts.put(conversation, new Draft(text, old == null ? -1 : old.index(), old == null ? null : old.reply()));
+            String text = com.niuqu.e33chat.image.UploadDraft.append(old == null ? "" : old.text(), value);
+            if (text == null) {
+                uploadToastTicks = 60;
+                return true;
+            }
+            if (old == null || (old.text().isEmpty() && old.reply() == null)) {
+                drafts.put(conversation, new Draft(text, job == null ? -1 : job.replyIndex(),
+                    job == null ? null : job.reply()));
+            } else {
+                drafts.put(conversation, new Draft(text, old.index(), old.reply()));
+            }
         } else {
             com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Upload completed after chat closed; automatic delivery cancelled");
         }
@@ -2671,7 +2886,7 @@ public class ChatBubbleScreen extends ChatScreen {
     }
 
     private String draftKey() {
-        return whisperPartner == null ? "tab:" + com.niuqu.e33chat.chat.GroupChannelState.active() : "dm:" + whisperPartner;
+        return whisperPartner == null ? "tab:" + com.niuqu.e33chat.chat.GroupChannelState.TAB_ALL : "dm:" + whisperPartner;
     }
 
     private void switchTab(String tab) {
@@ -2711,6 +2926,11 @@ public class ChatBubbleScreen extends ChatScreen {
 
     private void restoreConversation(String previous) {
         if (previous.equals(draftKey())) return;
+        readingAnchor.reset();
+        scrollAnimActive = false;
+        firstRender = true;
+        searchMatches.clear();
+        searchMatchIdx = searchHighlightIndex = -1;
         currentDraft = draftKey();
         choices.clear();
         drafts.put(previous, new Draft(input.getValue(), replyTargetIndex, replyMessage));
@@ -2719,6 +2939,7 @@ public class ChatBubbleScreen extends ChatScreen {
         replyTargetIndex = draft == null ? -1 : draft.index();
         replyMessage = draft == null ? null : draft.reply();
         setFocused(input);
+        if (searchPanel.visible) onSearchEdited(searchInput.getValue());
         scrollToBottom = true;
     }
 
@@ -2802,6 +3023,7 @@ public class ChatBubbleScreen extends ChatScreen {
 
     /** Resets per-screen chat state after the history is cleared. */
     private void resetChatStateAfterClear() {
+        readingAnchor.reset();
         scrollOffset = 0;
         maxScroll = 0;
         messageTotalH = 0;
@@ -2827,7 +3049,7 @@ public class ChatBubbleScreen extends ChatScreen {
         mentionIdx = 0;
         mentionFilter = "";
         textSelection.clear();
-        sidebarScrollOffset = 0;
+        sidebarPane.setOffset(0);
         sidebarMaxScroll = 0;
         // bubbleRects / clickableSpans / textSpans are cleared every render pass,
         // so they need no explicit reset here. msgHeightCache is content-derived
@@ -2837,6 +3059,13 @@ public class ChatBubbleScreen extends ChatScreen {
 
     private boolean presetsOpen;
     private long presetsStart, presetsClose;
+    private long previewStart, previewClose;
+    private UiFeedback.PopupPose previewPose = UiFeedback.PopupPose.HIDDEN;
+    private int previewButton = -1;
+
+    private void closePreview() {
+        if (previewClose == 0) beginPopupClose(t -> previewClose = t, preview::close);
+    }
 
     private void openPresets() {
         settingsMenu.resetClearArmed();
@@ -2892,9 +3121,9 @@ public class ChatBubbleScreen extends ChatScreen {
                 UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, ComposerLayout.GAP), c().popupItem(active, level, alpha));
             int x = row.x() + UiTokens.MD;
             int opacity = Math.round(alpha * 255);
-            RoundRectRenderer.fill(g, x, cy-UiTokens.MD, x+UiFeedback.ICON, cy+UiTokens.MD, UiFeedback.Family.TOOL.radius,
+            RoundRectRenderer.inset(g, x, cy-UiTokens.MD, x+UiFeedback.ICON, cy+UiTokens.MD, UiFeedback.Family.TOOL.radius,
                 ChatBubbleTheme.alphaBlend(c().textMuted(), opacity));
-            RoundRectRenderer.fill(g, x+UiTokens.HAIRLINE, cy-UiTokens.COMPACT, x+UiFeedback.ICON-UiTokens.HAIRLINE, cy+UiTokens.COMPACT,
+            RoundRectRenderer.inset(g, x+UiTokens.HAIRLINE, cy-UiTokens.COMPACT, x+UiFeedback.ICON-UiTokens.HAIRLINE, cy+UiTokens.COMPACT,
                 UiFeedback.Family.TOOL.radius, ChatBubbleTheme.alphaBlend(preset.colors().panelBg(), opacity));
             String name = Component.translatable("e33chat.theme." + preset.name().toLowerCase(java.util.Locale.ROOT)).getString();
             UiLabel.draw(g, name, DesktopLabels.Style.LABEL, row.x()+UiTokens.MENU_LABEL, cy,
@@ -2932,7 +3161,7 @@ public class ChatBubbleScreen extends ChatScreen {
                 quickCloseStart = 0;
                 quickChatPanel.visible = true;
                 quickAnimStart = net.minecraft.Util.getMillis();
-                quickChatPanel.scrollOffset = 0;
+                quickChatPanel.resetScroll();
                 quickChatInput.setValue("");
                 setFocused(input);
                 break;
@@ -2978,7 +3207,7 @@ public class ChatBubbleScreen extends ChatScreen {
         if (line == null) return false;
         int x = input.getX(), y = input.getY(), caret = x + line.x(input.getCursorPosition());
         int anchor = x + line.x(((EditorAccessor) input).e33chat$anchor());
-        if (input.isFocused() && anchor != caret) RoundRectRenderer.fill(g, Math.min(anchor, caret), y-1, Math.max(anchor, caret), y+UiTokens.SECTION, UiTokens.HAIRLINE_RADIUS, c().selection());
+        if (input.isFocused() && anchor != caret) RoundRectRenderer.inset(g, Math.min(anchor, caret), y-1, Math.max(anchor, caret), y+UiTokens.SECTION, UiTokens.HAIRLINE_RADIUS, c().selection());
         UiLabel.draw(g, line.text().substring(line.start(), line.end()), DesktopLabels.Style.EDITOR,
             x, y+UiTokens.SM, input.getWidth()+UiTokens.TIGHT, c().textPrimary(), false);
         String suggestion = ((EditorAccessor) input).e33chat$suggestion();
@@ -3005,10 +3234,7 @@ public class ChatBubbleScreen extends ChatScreen {
         var editor = layout.editor();
         float focus = feedback.level("editor", UiFeedback.Family.FIELD,
                 editor.contains(mouseX, mouseY), input.isFocused());
-        RoundRectRenderer.card(g, field.x(), field.y(), field.x()+field.w(), field.y()+field.h(),
-                UiTokens.SURFACE_RADIUS, ChatBubbleTheme.fade(c().inputBg(), alpha));
-        RoundRectRenderer.fill(g, editor.x(), editor.y(), editor.x()+editor.w(), editor.y()+editor.h(),
-                UiFeedback.Family.FIELD.radius, ChatBubbleTheme.alphaBlend(c().editor(focus), Math.round(235 * alpha)));
+        RoundRectRenderer.field(g, field, editor, c(), focus, alpha);
         renderReplyBar(g, mouseX, mouseY);
         var send = layout.send();
         for (var tool : ComposerLayout.Tool.values()) {
@@ -3018,8 +3244,9 @@ public class ChatBubbleScreen extends ChatScreen {
                 case EMOJI -> emojiPanel.visible;
             };
             float level = feedback.level(tool, UiFeedback.Family.TOOL, box.contains(mouseX, mouseY), false);
-            RoundRectRenderer.card(g, box.x(), box.y(), box.x()+box.w(), box.y()+box.h(), UiTokens.SURFACE_RADIUS,
-                ChatBubbleTheme.alphaBlend(c().tool(level, active), Math.round(255 * alpha)));
+            box = box.depressed(feedback.depression(tool));
+            RoundRectRenderer.control(g, box.x(), box.y(), box.x()+box.w(), box.y()+box.h(), UiTokens.CONTROL_RADIUS,
+                ChatBubbleTheme.alphaBlend(c().tool(level, active), Math.round(255 * alpha)), level);
             drawTextureIconAlpha(g, iconTex(tool.texture), box.x()+(box.w()-UiFeedback.ICON)/2, box.y()+(box.h()-UiFeedback.ICON)/2, UiFeedback.ICON, alpha);
         }
 
@@ -3028,8 +3255,11 @@ public class ChatBubbleScreen extends ChatScreen {
                 layout.inputX(), send.y() + send.h()/2, layout.inputWidth() - UiTokens.XS,
                 ChatBubbleTheme.alphaBlend(c().textMuted(), Math.round(200 * alpha)), false);
         }
+        boolean sendHot = send.contains(mouseX, mouseY);
+        send = send.depressed(feedback.depression("send"));
+        float sendLevel = feedback.level("send", UiFeedback.Family.ACTION, sendHot, false);
         RoundRectRenderer.control(g, send.x(), send.y(), send.x()+send.w(), send.y()+send.h(), ComposerLayout.INNER_RADIUS,
-            ChatBubbleTheme.alphaBlend(c().send(feedback.level("send", UiFeedback.Family.ACTION, send.contains(mouseX, mouseY), false)), (int)(alpha*255)));
+            ChatBubbleTheme.alphaBlend(c().send(sendLevel), (int)(alpha*255)), sendLevel);
         drawTextureIconAlpha(g, iconTex("send"), send.x()+(send.w()-UiFeedback.ICON)/2, send.y()+(send.h()-UiFeedback.ICON)/2, UiFeedback.ICON, alpha);
     }
 
@@ -3043,17 +3273,21 @@ public class ChatBubbleScreen extends ChatScreen {
         var self = net.minecraft.client.Minecraft.getInstance().player;
         if (self != null) ChatSidebar.drawPlayerHead(g, com.niuqu.e33chat.render.SkinResolver.getSkin(self.getUUID(), self.getName().getString()),
             6, ComposerLayout.HEADER_CENTER - UiTokens.LG, 16, 18, alpha);
-        railButton(g, mx, my, 0, "public_icon", whisperPartner == null, alpha);
-        railButton(g, mx, my, 1, "search", searchPanel.visible, alpha);
+        railButton(g, mx, my, 0, "public_icon", !contacts, alpha);
+        railButton(g, mx, my, 1, "profile", contacts, alpha);
         railButton(g, mx, my, 2, "theme", presetsOpen, alpha);
         railButton(g, mx, my, 3, "settings", false, alpha);
     }
 
     private void railButton(GuiGraphics g, int mx, int my, int index, String icon, boolean selected, float alpha) {
         var box = ComposerLayout.railButton(height, index);
-        float level = feedback.level("rail." + icon, UiFeedback.Family.TOOL, box.contains(mx, my), false);
-        if (selected || level > 0) RoundRectRenderer.inset(g, box.x(), box.y(), box.x()+box.w(), box.y()+box.h(),
-            UiFeedback.Family.TOOL.radius, c().navigation(selected, level, alpha));
+        String key = "rail." + icon;
+        float selection = feedback.selection(key, selected);
+        float level = feedback.level(key, UiFeedback.Family.TOOL, box.contains(mx, my), false);
+        box = box.depressed(feedback.depression(key));
+        if (selection > 0) RoundRectRenderer.currentRow(g, -UiTokens.XS, box.y(), box.h(), ChatBubbleTheme.fade(c().focusRing(), alpha * selection));
+        if (selection > 0 || level > 0) RoundRectRenderer.inset(g, box.x(), box.y(), box.x()+box.w(), box.y()+box.h(),
+            UiFeedback.Family.TOOL.radius, c().navigation(selection, level, alpha));
         int inset = Math.min(UiTokens.TIGHT, Math.max(0, (box.w() - UiFeedback.ICON) / 2));
         drawTextureIconAlpha(g, iconTex(icon), box.x()+inset, box.y()+inset, box.w()-2*inset, alpha);
     }
@@ -3063,33 +3297,13 @@ public class ChatBubbleScreen extends ChatScreen {
     }
 
     private void jumpToMessage(int msgIndex) {
-        ensureHeightCache();
-        var msgs = ChatMessageStore.getMessages();
-        if (msgIndex < 0 || msgIndex >= msgs.size()) return;
-        int cy = 0;
-        String lk = null;
-        ChatMessageStore.ChatMessage prevMsg = null;
-        for (int i = 0; i < msgIndex && i < msgs.size(); i++) {
-            var m = msgs.get(i);
-            if (!m.isSystem()) {
-                String k = timeKey(m.time());
-                if (lk == null || !k.equals(lk)) {
-                    lk = k;
-                    cy += TIME_SEP_H + Appearance.messageGap();
-                    prevMsg = null;
-                }
-            }
-            boolean grouped = ChatBubbleConfig.HIDE_REPEATED_AVATARS.get()
-                && ChatMessageRenderer.isSameGroup(prevMsg, m);
-            if (prevMsg != null) cy += grouped ? ChatMessageRenderer.groupedGap(ChatBubbleConfig.MESSAGE_GAP.get()) : ChatBubbleConfig.MESSAGE_GAP.get();
-            cy += getMsgHeight(m) - (grouped ? ChatMessageRenderer.NAME_H : 0);
-            prevMsg = m;
-        }
-        scrollOffset = Math.max(0, cy - 20);
+        var messages = ChatMessageStore.conversation(whisperPartner);
+        if (msgIndex < 0 || msgIndex >= messages.size()) return;
+        readingAnchor.jumpTo(messages.get(msgIndex));
         newMessageCount = 0;
         hasNewMentionOrQuote = false;
         latestMentionIndex = -1;
-        lastSeenMessageCount = msgs.size();
+        lastSeenMessageCount = messages.size();
     }
 
     // Parse legacy & color/format codes into a real styled Component for LOCAL display
@@ -3185,7 +3399,8 @@ public class ChatBubbleScreen extends ChatScreen {
                 sendMessageText(raw);
                 return;
             }
-            if (uploadQueue.enqueue(new com.niuqu.e33chat.image.UploadQueue.UploadJob(new java.io.File(localPath), null, null, false, raw, currentDraft))) {
+            if (uploadQueue.enqueue(new UploadQueue.UploadJob(new java.io.File(localPath), null, null, false, raw, currentDraft, replyTargetIndex, replyMessage))) {
+                clearReply();
                 input.setValue("");
                 savedInput = "";
                 Minecraft.getInstance().player.sendSystemMessage(Component.translatable("e33chat.upload.wait"));
@@ -3198,7 +3413,36 @@ public class ChatBubbleScreen extends ChatScreen {
         sendMessageText(raw);
     }
 
+    private void appendUpload(String value) {
+        String merged = com.niuqu.e33chat.image.UploadDraft.append(input.getValue(), value);
+        if (merged == null) {
+            uploadToastTicks = 60;
+            return;
+        }
+        input.setValue(merged);
+        input.setCursorPosition(input.getValue().length());
+    }
+
+    // A delayed send owns the original reply, never the next draft or its caret.
+    private void sendUploaded(String text, int index, ChatMessageStore.ChatMessage reply) {
+        int editingIndex = replyTargetIndex;
+        var editingReply = replyMessage;
+        boolean editing = !input.getValue().isEmpty() || editingReply != null;
+        try {
+            replyTargetIndex = index;
+            replyMessage = reply;
+            sendMessageText(text, editing);
+        } finally {
+            replyTargetIndex = editingIndex;
+            replyMessage = editingReply;
+        }
+    }
+
     private void sendMessageText(String text) {
+        sendMessageText(text, false);
+    }
+
+    private void sendMessageText(String text, boolean preserveDraft) {
         if (refreshConversation()) return;
         String raw = text;
         // Send the text UNCHANGED (raw '&', never '§'): vanilla servers reject '§' in
@@ -3221,7 +3465,7 @@ public class ChatBubbleScreen extends ChatScreen {
         // 页签走原版聊天；系统页签只读。
         String groupTarget = null;
         if (whisperPartner == null && !text.startsWith("/") && com.niuqu.e33chat.chat.GroupChannelState.supported()) {
-            String tab = com.niuqu.e33chat.chat.GroupChannelState.active();
+            String tab = com.niuqu.e33chat.chat.GroupChannelState.TAB_ALL;
             if (com.niuqu.e33chat.chat.GroupChannelState.TAB_SYSTEM.equals(tab)) {
                 minecraft.player.sendSystemMessage(
                     Component.translatable("e33chat.group.system_readonly"));
@@ -3310,6 +3554,7 @@ public class ChatBubbleScreen extends ChatScreen {
         }
         if (whisperTarget != null) ChatMessageStore.markPendingWhisperEcho(whisperTarget);
 
+        if (preserveDraft) return;
         input.setValue("");
         savedInput = "";
         scrollToBottom = true;
@@ -3365,7 +3610,8 @@ public class ChatBubbleScreen extends ChatScreen {
 
     @Override
     public void removed() {
-        UiLabel.clear();
+        preview.close();
+        resizePointer(false);
         if (ChatBubbleConfig.PRESERVE_INPUT.get()) { savedConversation = currentDraft; savedInput = input.getValue(); }
         ChatMessageStore.setScreenOpen(false);
         minecraft.gui.getChat().resetChatScroll();
@@ -3374,14 +3620,12 @@ public class ChatBubbleScreen extends ChatScreen {
     @Override
     public void onClose() {
         if (ChatBubbleConfig.PRESERVE_INPUT.get()) { savedConversation = currentDraft; savedInput = input.getValue(); }
-        if (!ChatBubbleConfig.ANIMATION_ENABLED.get()
-                || ChatBubbleConfig.PANEL_ANIM_STYLE.get() == AnimationStyle.NONE) {
+        if (!ChatBubbleConfig.ANIMATION_ENABLED.get()) {
             minecraft.setScreen(null);
             return;
         }
         if (closing) return;
         closePanelFrom = getAnimProgress();
-        closeBarsFrom = getBarAlpha();
         closing = true;
         animStart = net.minecraft.Util.getMillis();
     }

@@ -23,6 +23,9 @@ public abstract class CommandPanelMixin {
     @Shadow public abstract void useSuggestion();
     @Unique private final UiFeedback e33chat$feedback = new UiFeedback();
     @Unique private int e33chat$lastX = Integer.MIN_VALUE, e33chat$lastY;
+    @Unique private final SmoothScrollPane e33chat$scroll = new SmoothScrollPane(net.minecraft.Util::getMillis);
+    // A key event may move the selection before the next frame is drawn.
+    @Unique private int e33chat$drawnPixels;
     @Unique private int e33chat$width = -1;
 
     @Unique private CommandPanel e33chat$panel(ChatBubbleScreen screen) {
@@ -39,32 +42,50 @@ public abstract class CommandPanelMixin {
         if (!(Minecraft.getInstance().screen instanceof ChatBubbleScreen screen)) return;
         ci.cancel();
         var panel = e33chat$panel(screen);
-        int hovered = panel.hit(mx, my);
-        if (hovered >= 0 && (mx != e33chat$lastX || my != e33chat$lastY) && current != offset + hovered)
-            select(offset + hovered);
+        int max = (suggestionList.size() - panel.rows()) * CommandPanel.ROW;
+        // Vanilla changes the first visible row when navigating with the keyboard.
+        if (offset != e33chat$scroll.offset() / CommandPanel.ROW) {
+            e33chat$scroll.setOffset(offset * CommandPanel.ROW);
+        }
+        int previous = e33chat$scroll.offset();
+        e33chat$scroll.tick(max, com.niuqu.e33chat.config.ChatBubbleConfig.ANIMATION_ENABLED.get());
+        int pixels = e33chat$scroll.offset();
+        e33chat$drawnPixels = pixels;
+        offset = pixels / CommandPanel.ROW;
+        int hovered = panel.hit(mx, my, pixels);
+        if (hovered >= 0 && (mx != e33chat$lastX || my != e33chat$lastY || pixels != previous) && current != hovered)
+            select(hovered);
         e33chat$lastX = mx;
         e33chat$lastY = my;
         e33chat$feedback.frame(net.minecraft.Util.getMillis(), com.niuqu.e33chat.config.ChatBubbleConfig.ANIMATION_ENABLED.get());
         var colors = Appearance.snapshot();
         int left = panel.x() + CommandPanel.PAD, right = panel.x() + panel.width() - CommandPanel.PAD;
         RoundRectRenderer.floatingPanel(g, panel.x(), panel.y(), panel.width(), panel.height(), colors.popupBg(), 1f);
-        for (int i = 0; i < panel.rows(); i++) {
-            int top = panel.top(i), index = offset + i;
-            float level = e33chat$feedback.level(i, UiFeedback.Family.ROW, hovered == i, false);
-            RoundRectRenderer.fill(g, left, top, right, top + CommandPanel.ROW, UiTokens.CONTROL_RADIUS,
+        RoundRectRenderer.clip(g, left, panel.top(0), right, panel.top(panel.rows()));
+        for (int index = offset; index < suggestionList.size(); index++) {
+            int top = panel.top(index) - pixels;
+            if (top >= panel.top(panel.rows())) break;
+            float level = e33chat$feedback.level(index, UiFeedback.Family.ROW, hovered == index, false);
+            RoundRectRenderer.inset(g, left, top, right, top + CommandPanel.ROW, UiTokens.CONTROL_RADIUS,
                 colors.popupItem(index == current, level, 1f));
             UiLabel.draw(g, suggestionList.get(index).getText(), DesktopLabels.Style.BODY,
                 left + UiTokens.MD, top + CommandPanel.ROW / 2, right - left - 2 * UiTokens.MD, colors.textPrimary(), false);
         }
-        if (suggestionList.size() > panel.rows()) {
-            int h = panel.rows() * CommandPanel.ROW;
-            int start = panel.top(0) + h * offset / suggestionList.size();
-            RoundRectRenderer.fill(g, right, start, right + UiTokens.XS, start + h * panel.rows() / suggestionList.size(),
-                UiTokens.HAIRLINE, colors.textSecondary());
-        }
+        g.disableScissor();
+        RoundRectRenderer.popupThumb(g, right, panel.top(0), panel.rows() * CommandPanel.ROW,
+                pixels, max, colors.scrollbar());
         if (hovered >= 0) {
-            var hint = suggestionList.get(offset + hovered).getTooltip();
+            var hint = suggestionList.get(hovered).getTooltip();
             if (hint != null) UiLabel.tooltip(g, List.of(net.minecraft.network.chat.ComponentUtils.fromMessage(hint).getVisualOrderText()), mx + UiTokens.MD, my - UiTokens.MD, screen.composer().x(), screen.composer().x()+screen.composer().width());
+        }
+    }
+
+    @Inject(method = "keyPressed", at = @At("RETURN"))
+    private void e33chat$keyboard(int key, int scanCode, int modifiers, CallbackInfoReturnable<Boolean> ci) {
+        if (!(Minecraft.getInstance().screen instanceof ChatBubbleScreen screen)) return;
+        if (ci.getReturnValueZ()) {
+            offset = e33chat$panel(screen).reveal(offset, current);
+            e33chat$scroll.setOffset(offset * CommandPanel.ROW);
         }
     }
 
@@ -74,8 +95,8 @@ public abstract class CommandPanelMixin {
         var panel = e33chat$panel(screen);
         boolean inside = screen.commandScrollInside(panel);
         if (inside && delta != 0) {
-            offset = Math.max(0, Math.min(suggestionList.size() - panel.rows(), offset - (int)Math.signum(delta)));
-            e33chat$lastX = Integer.MIN_VALUE;
+            int max = (suggestionList.size() - panel.rows()) * CommandPanel.ROW;
+            e33chat$scroll.wheel(delta, CommandPanel.ROW, max, 120);
         }
         ci.setReturnValue(inside);
     }
@@ -84,9 +105,9 @@ public abstract class CommandPanelMixin {
     private void e33chat$click(int mx, int my, int button, CallbackInfoReturnable<Boolean> ci) {
         if (!(Minecraft.getInstance().screen instanceof ChatBubbleScreen screen)) return;
         var panel = e33chat$panel(screen);
-        int row = panel.hit(mx, my);
+        int row = panel.hit(mx, my, e33chat$drawnPixels);
         if (row >= 0 && button == 0) {
-            select(offset + row);
+            select(row);
             useSuggestion();
         }
         ci.setReturnValue(panel.contains(mx, my));

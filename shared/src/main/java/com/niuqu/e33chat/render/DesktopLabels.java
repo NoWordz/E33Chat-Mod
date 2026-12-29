@@ -74,6 +74,7 @@ public final class DesktopLabels<T> {
         shortRuns.values().forEach(label -> release.accept(label.texture()));
         shortRuns.clear();
         advances.clear();
+        widths.clear();
         desktop = null;
     }
     private static Font systemFont() {
@@ -92,9 +93,18 @@ public final class DesktopLabels<T> {
                 .toArray(Font[]::new);
     }
 
+    private static final class ThaiFonts {
+        static final Font[] FACES = java.util.stream.Stream.of("Leelawadee UI", "Tahoma", "Noto Sans Thai", "Thonburi")
+                .map(name -> new Font(name, Font.PLAIN, 12))
+                .toArray(Font[]::new);
+    }
+
     private Font editorFace(int cp) {
         if (current().canDisplay(cp)) return current();
         for (Font face : EmojiFonts.FACES) if (face.canDisplay(cp)) return face;
+        if (Character.UnicodeBlock.of(cp) == Character.UnicodeBlock.THAI) {
+            for (Font face : ThaiFonts.FACES) if (face.canDisplay(cp)) return face;
+        }
         return new Font(Font.DIALOG, Font.PLAIN, Style.EDITOR.size);
     }
 
@@ -112,10 +122,23 @@ public final class DesktopLabels<T> {
 
     public float editorAdvance(int cp) { return advance(cp, false); }
 
+    private record Measure(String text, Style style) {}
+    private final LinkedHashMap<Measure, Integer> widths = new LinkedHashMap<>(128, .75f, true);
+
+    public static int rasterScale(double pixels) {
+        return Math.max(1, Math.min(7, (int) Math.ceil(pixels - .0001)));
+    }
+
     public int labelWidth(String text, Style style) {
         if (text.isEmpty()) return 0;
+        var key = new Measure(text, style);
+        Integer cached = widths.get(key);
+        if (cached != null) return cached;
         var font = current().deriveFont(style.bold ? Font.BOLD : Font.PLAIN, (float)style.size);
-        return 2 + (int)Math.ceil(shape(text, font, METRICS).getAdvance());
+        int width = 2 + (int)Math.ceil(shape(text, font, METRICS).getAdvance());
+        if (widths.size() >= 512) widths.remove(widths.keySet().iterator().next());
+        widths.put(key, width);
+        return width;
     }
 
     public double editorCluster(String text) {
@@ -184,7 +207,10 @@ public final class DesktopLabels<T> {
         Key key = new Key(text, style, limit, scale, composed ? ink & 0xffffff : 0xffffff);
         boolean tiny = (style == Style.BODY || style == Style.STRONG) && text.length() <= 4;
         var entries = tiny ? shortRuns : cache;
-        if (useAtlas && runs.containsKey(key)) return runs.get(key);
+        if (useAtlas) {
+            var run = runs.get(key);
+            if (run != null) return run;
+        }
         var hit = entries.get(key);
         if (hit != null) return single(hit);
         text = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC);

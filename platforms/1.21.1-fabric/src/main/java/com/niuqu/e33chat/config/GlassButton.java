@@ -15,7 +15,7 @@ import net.minecraft.text.Text;
 /** Retain vanilla focus, narration and activation with a flat EC face. */
 public final class GlassButton extends ButtonWidget {
     private final UiFeedback.Track position = new UiFeedback.Track();
-    private boolean initialized;
+    private final UiFeedback.Track hold = new UiFeedback.Track();
     boolean held;
     private final UiFeedback.Track hover = new UiFeedback.Track();
 
@@ -52,8 +52,13 @@ public final class GlassButton extends ButtonWidget {
     }
 
     private ChatBubbleTheme swatch;
+    private boolean themeLabelFits() {
+        return UiLabel.labelWidth(getMessage().getString(), com.niuqu.e33chat.render.DesktopLabels.Style.META)
+                <= getWidth() - UiTokens.SM;
+    }
+
     String themeKey() {
-        return swatch == null ? null : "e33chat.theme." + swatch.name().toLowerCase(java.util.Locale.ROOT);
+        return swatch == null || themeLabelFits() ? null : "e33chat.theme." + swatch.name().toLowerCase(java.util.Locale.ROOT);
     }
     GlassButton swatch(ChatBubbleTheme preset) {
         swatch = preset;
@@ -63,13 +68,16 @@ public final class GlassButton extends ButtonWidget {
     @Override public void renderWidget(DrawContext g, int mx, int my, float delta) {
         int x = getX(), y = getY(), w = getWidth(), h = getHeight();
         boolean hot = active && (isHovered() || (isFocused() && net.minecraft.client.MinecraftClient.getInstance().getNavigationType().isKeyboard()));
-        float level = hover.sample(UiFeedback.Family.ACTION, hot, false, net.minecraft.util.Util.getMeasuringTimeMs(), com.niuqu.e33chat.ChatBubbleClientSetup.config().animationEnabled());
-        if (held && hot) level = 1.5f;
+        long now = net.minecraft.util.Util.getMeasuringTimeMs();
+        boolean animate = com.niuqu.e33chat.ChatBubbleClientSetup.config().animationEnabled();
+        float level = hover.sample(UiFeedback.Family.ACTION, hot, false, now, animate);
+        float pressure = hold.sample(UiFeedback.Family.ACTION, held && hot, false, now, animate);
+        level += (1.5f - level) * pressure;
+        y += UiFeedback.pressOffset(level);
         boolean on = getMessage() == net.minecraft.screen.ScreenTexts.ON;
         if (isSwitch()) {
             var palette = colors == null ? ChatBubbleTheme.preset(com.niuqu.e33chat.ChatBubbleClientSetup.config().theme()).colors() : colors.get();
-            float t = position.sample(UiFeedback.Family.ACTION, on, false, net.minecraft.util.Util.getMeasuringTimeMs(), initialized && com.niuqu.e33chat.ChatBubbleClientSetup.config().animationEnabled());
-            initialized = true;
+            float t = position.position(on ? 1 : 0, now, animate);
             int halfHeight = UiTokens.SWITCH_H / 2, cy = y+h/2;
             int knob = halfHeight - UiTokens.XS;
             int center = x + halfHeight + Math.round((w-2*halfHeight)*t);
@@ -80,34 +88,34 @@ public final class GlassButton extends ButtonWidget {
         }
         if (danger != null) {
             int bg = danger.dangerSurface(level);
-            RoundRectRenderer.control(g, x, y, x+w, y+h, UiFeedback.Family.ACTION.radius, bg);
+            RoundRectRenderer.control(g, x, y, x+w, y+h, UiFeedback.Family.ACTION.radius, bg, level);
             UiLabel.centered(g, getMessage().getString(), x+w/2, y+h/2, w-UiTokens.MD, danger.dangerText(bg));
             return;
         }
         if (colors != null) {
             var c = colors.get();
             if (color != null) {
-                RoundRectRenderer.control(g, x, y+1, x+w, y+h-1, 5, UiFeedback.tint(c.textMuted(), c.accentFill(), level));
-                int pad = hot ? 2 : 1;
-                RoundRectRenderer.fill(g, x+pad, y+1+pad, x+w-pad, y+h-1-pad, UiTokens.innerRadius(5, pad), color.getAsInt());
+                int lift = Math.round(level);
+                RoundRectRenderer.control(g, x, y+1-lift, x+w, y+h-1-lift, 5, color.getAsInt(), level);
                 return;
             }
             if (swatch != null) {
                 boolean selected = c == swatch.colors();
-                RoundRectRenderer.fill(g, x, y, x+w, y+h, UiFeedback.Family.ACTION.radius, selected ? UiFeedback.tint(c.focusRing(), c.textPrimary(), .24f * level) : UiFeedback.tint(c.divider(), c.textPrimary(), level));
-                int inset = selected ? 2 : 1;
-                RoundRectRenderer.inset(g, x+inset, y+inset, x+w-inset, y+h-inset, UiTokens.innerRadius(UiFeedback.Family.ACTION.radius, inset), swatch.colors().panelBg() | 0xff000000);
-                if (UiLabel.labelWidth(getMessage().getString(), com.niuqu.e33chat.render.DesktopLabels.Style.META) <= w-UiTokens.SM) UiLabel.centered(g, getMessage().getString(), x+w/2, y+h/2, w-UiTokens.SM, swatch.colors().textPrimary());
+                float selection = position.position(selected ? 1 : 0, now, animate);
+                int face = swatch.colors().panelBg() | 0xff000000;
+                RoundRectRenderer.control(g, x, y, x+w, y+h, UiFeedback.Family.ACTION.radius,
+                        UiFeedback.tint(face, c.accentFill(), .38f * selection + .15f * level * (1 - selection)), level);
+                if (themeLabelFits()) UiLabel.centered(g, getMessage().getString(), x+w/2, y+h/2, w-UiTokens.SM, swatch.colors().textPrimary());
                 else if (selected) RoundRectRenderer.fill(g, x+w/2-2, y+UiTokens.LG, x+w/2+2, y+UiTokens.XL, UiTokens.DOT_RADIUS, swatch.colors().textPrimary());
                 return;
             }
             RoundRectRenderer.control(g, x, y, x+w, y+h, UiFeedback.Family.ACTION.radius,
-                selected ? c.navigation(true, level, 1f) : c.action(level));
+                c.tool(level, selected), level);
             UiLabel.centered(g, getMessage().getString(), x+w/2, y+h/2, w-UiTokens.MD,
                 active ? c.textPrimary() : c.textMuted());
             return;
         }
-        RoundRectRenderer.control(g, x, y, x+w, y+h, UiFeedback.Family.ACTION.radius, ChatBubbleTheme.preset(com.niuqu.e33chat.ChatBubbleClientSetup.config().theme()).colors().action(level, getMessage() == net.minecraft.screen.ScreenTexts.ON));
+        RoundRectRenderer.control(g, x, y, x+w, y+h, UiFeedback.Family.ACTION.radius, ChatBubbleTheme.preset(com.niuqu.e33chat.ChatBubbleClientSetup.config().theme()).colors().tool(level, getMessage() == net.minecraft.screen.ScreenTexts.ON), level);
         int ink = active ? ChatBubbleTheme.preset(com.niuqu.e33chat.ChatBubbleClientSetup.config().theme()).colors().textPrimary() : ChatBubbleTheme.preset(com.niuqu.e33chat.ChatBubbleClientSetup.config().theme()).colors().textMuted();
         String icon = switch (getMessage().getString()) {
             case "✕" -> "close";

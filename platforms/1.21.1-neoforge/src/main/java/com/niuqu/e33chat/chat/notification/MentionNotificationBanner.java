@@ -2,8 +2,7 @@ package com.niuqu.e33chat.chat.notification;
 
 import com.niuqu.e33chat.render.UiLabel;
 import com.mojang.authlib.GameProfile;
-import com.niuqu.e33chat.render.Animation;
-import com.niuqu.e33chat.render.AnimationStyle;
+import com.niuqu.e33chat.render.UiFeedback;
 import com.niuqu.e33chat.render.Appearance;
 import com.niuqu.e33chat.config.ChatBubbleConfig;
 import com.niuqu.e33chat.store.ChatMessageStore;
@@ -26,9 +25,6 @@ public class MentionNotificationBanner {
 
     public enum NotificationType { MENTION, QUOTE, WHISPER, SYSTEM }
 
-    private static final long SLIDE_IN_MS = 250;
-    private static final long PUSH_MS = 200;
-    private static final long EXIT_MS = 150;
     private static final long VISIBLE_MS_PERIOD = 1000;
     private static final int AVATAR = 24;
     private static final int AVATAR_HAT = 26;
@@ -141,7 +137,8 @@ public class MentionNotificationBanner {
             }
         }
 
-        exiting.removeIf(e -> now - e.startMs >= EXIT_MS);
+        if (animationsEnabled()) exiting.removeIf(e -> now - e.startMs >= UiFeedback.PANEL_MS);
+        else exiting.clear();
 
         if (!banners.isEmpty() || !exiting.isEmpty()) {
             ChatMessageStore.debugLog(() -> "[e33chat] Banner stack | visible=" + banners.size()
@@ -156,28 +153,11 @@ public class MentionNotificationBanner {
         Minecraft mc = Minecraft.getInstance();
         long now = System.currentTimeMillis();
 
-        // Exiting banners render behind the active stack. Their exit follows the
-        // selected banner animation style so natural expiry and eviction feel
-        // consistent with the entrance style.
-        AnimationStyle exitStyle = ChatBubbleConfig.BANNER_ANIM_STYLE.get();
-        for (ExitingBanner e : exiting) {
-            float t = Math.min(1f, (float) (now - e.startMs) / EXIT_MS);
-            float y = e.y;
-            float scale = e.scale;
-            float alpha;
-            if (exitStyle == AnimationStyle.NONE) {
-                alpha = 0f;
-            } else if (exitStyle == AnimationStyle.SLIDE) {
-                float ease = t * t;
-                y = e.y - (e.data.bannerH * e.scale) * ease;
-                alpha = exitFade(1f - t);
-            } else if (exitStyle == AnimationStyle.FADE) {
-                alpha = exitFade(1f - t);
-            } else { // ZOOM
-                alpha = exitFade(1f - t);
-                scale = e.scale * (1f - 0.5f * t);
+        if (animationsEnabled()) {
+            for (ExitingBanner e : exiting) {
+                float alpha = UiFeedback.rise(1 - progress(now, e.startMs));
+                renderBanner(g, e.data, screenW, e.y + (1 - alpha) * 24, e.scale, alpha);
             }
-            renderBanner(g, e.data, screenW, y, scale, alpha);
         }
 
         // Draw oldest first so newer banners render on top and can overlap them.
@@ -208,7 +188,7 @@ public class MentionNotificationBanner {
         }
         var header = header(chat, screenW, x).banner();
         if (header != null) return header;
-        return ComposerLayout.banner(screenW, screenW, b.bannerW, x);
+        return ComposerLayout.stackedBanner(screenW, chat.panelLeft(), chat.panelRight(), b.bannerW, x);
     }
 
     /** Reserve the settled stack once, including its exit, without chasing animated positions. */
@@ -284,66 +264,34 @@ public class MentionNotificationBanner {
         return index == 0 ? 1f : COMPACT_SCALE;
     }
 
+    private static boolean animationsEnabled() {
+        return ChatBubbleConfig.ANIMATION_ENABLED.get();
+    }
+
+    private static float progress(long now, long start) {
+        return (now - start) / (float) UiFeedback.PANEL_MS;
+    }
+
     private float currentY(ActiveBanner b, long now) {
-        int i = banners.indexOf(b);
-        if (i < 0) return ChatBubbleConfig.BANNER_OFFSET_Y.get();
-        float target = targetY(i, b);
+        float target = targetY(banners.indexOf(b), b);
+        if (!animationsEnabled()) return target;
         if (b.pushStartMs >= 0) {
-            float t = Math.min(1f, (float) (now - b.pushStartMs) / PUSH_MS);
-            float e = Animation.easeOutCubic(t);
-            return b.fromY + (target - b.fromY) * e;
+            float t = UiFeedback.rise(progress(now, b.pushStartMs));
+            return b.fromY + (target - b.fromY) * t;
         }
-        if (i == 0 && b.enterStartMs >= 0) {
-            long elapsed = now - b.enterStartMs;
-            if (elapsed < SLIDE_IN_MS) {
-                float raw = Math.min(1f, (float) elapsed / SLIDE_IN_MS);
-                AnimationStyle bstyle = ChatBubbleConfig.BANNER_ANIM_STYLE.get();
-                if (bstyle == AnimationStyle.SLIDE) {
-                    float c = 1.70158f;
-                    float slide = 1f + c * (float) Math.pow(raw - 1, 3) + c * (float) Math.pow(raw - 1, 2);
-                    return (-b.data.bannerH) + slide * b.data.bannerH + ChatBubbleConfig.BANNER_OFFSET_Y.get();
-                }
-            }
-        }
-        return target;
+        return target + (1 - currentAlpha(b, now)) * 24;
     }
 
     private float currentScale(ActiveBanner b, long now) {
-        int i = banners.indexOf(b);
-        if (i < 0) return 1f;
-        float target = targetScale(i);
-        if (b.pushStartMs >= 0) {
-            float t = Math.min(1f, (float) (now - b.pushStartMs) / PUSH_MS);
-            float e = Animation.easeOutCubic(t);
-            return b.fromScale + (target - b.fromScale) * e;
-        }
-        if (i == 0 && b.enterStartMs >= 0) {
-            long elapsed = now - b.enterStartMs;
-            if (elapsed < SLIDE_IN_MS) {
-                float raw = Math.min(1f, (float) elapsed / SLIDE_IN_MS);
-                AnimationStyle bstyle = ChatBubbleConfig.BANNER_ANIM_STYLE.get();
-                if (bstyle == AnimationStyle.ZOOM) {
-                    return 0.8f + 0.2f * Animation.easeOutBack(raw);
-                }
-            }
-        }
-        return target;
+        float target = targetScale(banners.indexOf(b));
+        if (!animationsEnabled() || b.pushStartMs < 0) return target;
+        float t = UiFeedback.rise(progress(now, b.pushStartMs));
+        return b.fromScale + (target - b.fromScale) * t;
     }
 
     private float currentAlpha(ActiveBanner b, long now) {
-        if (b.pushStartMs >= 0) return 1f;
-        int i = banners.indexOf(b);
-        if (i == 0 && b.enterStartMs >= 0) {
-            long elapsed = now - b.enterStartMs;
-            if (elapsed < SLIDE_IN_MS) {
-                float raw = Math.min(1f, (float) elapsed / SLIDE_IN_MS);
-                AnimationStyle bstyle = ChatBubbleConfig.BANNER_ANIM_STYLE.get();
-                if (bstyle == AnimationStyle.NONE) return 1f;
-                if (bstyle == AnimationStyle.SLIDE) return Math.min(1f, raw / 0.6f);
-                return Animation.easeOutQuad(raw);
-            }
-        }
-        return 1f;
+        if (!animationsEnabled() || b.enterStartMs < 0) return 1f;
+        return UiFeedback.rise(progress(now, b.enterStartMs));
     }
 
     private static void drawLine(GuiGraphics g, FormattedCharSequence line, int x, int y, int color, boolean shadow) {
@@ -355,7 +303,6 @@ public class MentionNotificationBanner {
         if (alpha <= 0.003f) return;
         Minecraft mc = Minecraft.getInstance();
 
-        AnimationStyle bstyle = ChatBubbleConfig.BANNER_ANIM_STYLE.get();
         float bgAlphaMul = alpha * (ChatBubbleConfig.BANNER_OPACITY.get() / 100f);
 
         var theme = Appearance.snapshot();
@@ -462,10 +409,7 @@ public class MentionNotificationBanner {
             40.0F, 8.0F, 8, 8, 64, 64, alpha);
     }
 
-    /** 退出淡出曲线：ease-in（慢起快走），07 §1.4 退出规范（raw 从 1→0）。 */
-    private static float exitFade(float raw) {
-        return raw * (2f - raw);
-    }
+
 
     // Width-limit a component run by run, keeping each run's style (colors of
     // multi-colored system lines survive truncation), then append the ellipsis.

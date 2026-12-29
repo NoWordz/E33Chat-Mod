@@ -18,7 +18,12 @@ public final class UploadQueue {
      * automatically after the upload (draft semantics: the user hits enter
      * once, the message goes out when the file is up). */
     public record UploadJob(File file, byte[] bytes, String fileName,
-                            boolean emote, String pendingText, String conversation) {}
+                            boolean emote, String pendingText, String conversation,
+                            int replyIndex, com.niuqu.e33chat.store.ChatMessageStore.ChatMessage reply) {
+        public UploadJob(File file, byte[] bytes, String fileName, boolean emote, String pendingText, String conversation) {
+            this(file, bytes, fileName, emote, pendingText, conversation, -1, null);
+        }
+    }
 
     public interface Callbacks {
         /** Upload started: show the busy indicator. */
@@ -35,11 +40,11 @@ public final class UploadQueue {
         /** Emote upload done: send the emote message immediately. */
         void onEmoteSent(String conversation, String url);
         /** Draft send done: send the text with the real URL substituted. */
-        void onSendText(String conversation, String text);
+        void onSendText(UploadJob job, String text);
         /** Plain upload done: insert/replace the CICode in the input box. */
         void onInputImage(String conversation, String code);
         /** Restore the draft text after a failed send. */
-        void onRestoreInput(String conversation, String text);
+        void onRestoreInput(UploadJob job);
     }
 
     private static final int MAX_JOBS = 8;
@@ -87,7 +92,7 @@ public final class UploadQueue {
                         Minecraft.getInstance().execute(() -> {
                             running = false;
                             cb.onRejected(reason);
-                            if (job.pendingText() != null) cb.onRestoreInput(job.conversation(), job.pendingText());
+                            if (job.pendingText() != null) cb.onRestoreInput(job);
                             drain();
                         });
                         return;
@@ -100,7 +105,7 @@ public final class UploadQueue {
                     Minecraft.getInstance().execute(() -> {
                         running = false;
                         cb.onFailure();
-                        if (job.pendingText() != null) cb.onRestoreInput(job.conversation(), job.pendingText());
+                        if (job.pendingText() != null) cb.onRestoreInput(job);
                         drain();
                     });
                     return;
@@ -113,7 +118,7 @@ public final class UploadQueue {
                 Minecraft.getInstance().execute(() -> {
                     running = false;
                     cb.onFailure();
-                    if (job.pendingText() != null) cb.onRestoreInput(job.conversation(), job.pendingText());
+                    if (job.pendingText() != null) cb.onRestoreInput(job);
                     drain();
                 });
             }
@@ -139,7 +144,7 @@ public final class UploadQueue {
                 cb.onFailure();
                 // Failed send: restore the draft so the user sees what did not
                 // go out.
-                if (job.pendingText() != null) cb.onRestoreInput(job.conversation(), job.pendingText());
+                if (job.pendingText() != null) cb.onRestoreInput(job);
                 drain();
                 return;
             }
@@ -156,8 +161,8 @@ public final class UploadQueue {
                 // Enter was pressed on a file:// CICode: finish the send now —
                 // one enter, no second press, no lost message.
                 String finalText = job.pendingText().replaceFirst(
-                    "\\[\\[CICode,url=file://[^]]*]]", "[[CICode,url=" + url + "," + nameAttr + "]]");
-                cb.onSendText(job.conversation(), finalText);
+                    "\\[\\[CICode,url=file://[^]]*]]", java.util.regex.Matcher.quoteReplacement("[[CICode,url=" + url + "," + nameAttr + "]]"));
+                cb.onSendText(job, finalText);
             } else {
                 String code = "[[CICode,url=" + url + "," + nameAttr + "]]";
                 cb.onInputImage(job.conversation(), code);

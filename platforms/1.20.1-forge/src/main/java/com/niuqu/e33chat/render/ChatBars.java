@@ -34,7 +34,9 @@ public final class ChatBars {
         var menuBox = ComposerLayout.menu(panelX);
         int menuX = menuBox.x(), menuY = menuBox.y();
         float hoverMenu = feedback.level("menu", UiFeedback.Family.TOOL, menuBox.contains(mouseX, mouseY), false);
-        if (hoverMenu > 0) com.niuqu.e33chat.texture.ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.HOVER_BG), menuX, menuY, menuBox.w(), menuBox.h(), alpha * Math.min(1f, hoverMenu));
+        menuY += feedback.depression("menu");
+        RoundRectRenderer.inset(g, menuX, menuY, menuX + menuBox.w(), menuY + menuBox.h(), UiFeedback.Family.TOOL.radius,
+                c.emphasis(c.popupHover(), hoverMenu, alpha));
         drawIcon(g, menuIcon, menuX + UiTokens.TIGHT, menuY + UiTokens.TIGHT, 12, contentAlpha);
 
         UiLabel.draw(g, title, DesktopLabels.Style.HEADING, panelX + ComposerLayout.HEADER_INSET, ComposerLayout.HEADER_CENTER,
@@ -45,9 +47,9 @@ public final class ChatBars {
         var closeBox = ComposerLayout.close(panelX, panelW);
         int closeX = closeBox.x(), closeY = closeBox.y();
         float hoverClose = feedback.level("close", UiFeedback.Family.TOOL, closeBox.contains(mouseX, mouseY), false);
-        com.niuqu.e33chat.texture.ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.CLOSE_BG), closeX, closeY, closeBox.w(), closeBox.h(), alpha);
-        if (hoverClose > 0) com.niuqu.e33chat.texture.ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.CLOSE_HOVER),
-            closeX, closeY, closeBox.w(), closeBox.h(), alpha * Math.min(1f, hoverClose));
+        closeY += feedback.depression("close");
+        RoundRectRenderer.inset(g, closeX, closeY, closeX + closeBox.w(), closeY + closeBox.h(), UiFeedback.Family.TOOL.radius,
+                c.emphasis(c.popupHover(), hoverClose, alpha));
         ChatBubbleScreen.drawTextureIconAlpha(g, ChatBubbleScreen.iconTex("close"), closeX + UiTokens.TIGHT, closeY + UiTokens.TIGHT, 12, c255 / 255f);
     }
 

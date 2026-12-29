@@ -45,7 +45,7 @@ public final class ChatScrollbar {
     public static void render(GuiGraphics g, ChatLayout layout, int mouseX, int mouseY,
                               int maxScroll, int messageTotalH, int scrollOffset,
                               boolean dragging, float alpha,
-                              int effectiveMsgBottom, int colorRgb) {
+                              int effectiveMsgBottom, int colorRgb, UiFeedback feedback) {
         if (maxScroll <= 0) return;
         if (alpha <= 0.005f && !dragging) return;
 
@@ -56,11 +56,11 @@ public final class ChatScrollbar {
 
         // 纯色填充替代 drawWithAlpha：绕开消息路径 blend/flush 污染
         // （4844270a 同机制：上游 drawWithAlpha → scrollbar 渐显只显最后一帧）
-        com.niuqu.e33chat.render.RoundRectRenderer.rect(g, trackX, layout.msgTop(), trackX + WIDTH, layout.msgTop() + trackH,
+        RoundRectRenderer.inset(g, trackX, layout.msgTop(), trackX + WIDTH, layout.msgTop() + trackH, UiTokens.CONTROL_RADIUS,
             ChatBubbleTheme.alphaBlend(colorRgb, (int) (0x1A * alpha)));
 
-        float thumbBase = dragging ? 0xAA : isHoveringThumb(mouseX, mouseY, trackX, thumbY, thumbH) ? 0x88 : 0x66;
-        com.niuqu.e33chat.render.RoundRectRenderer.rect(g, trackX, thumbY, trackX + WIDTH, thumbY + thumbH,
+        float thumbBase = feedback.scrollbarOpacity(isHoveringThumb(mouseX, mouseY, trackX, thumbY, thumbH), dragging);
+        RoundRectRenderer.inset(g, trackX, thumbY, trackX + WIDTH, thumbY + thumbH, UiTokens.CONTROL_RADIUS,
             ChatBubbleTheme.alphaBlend(colorRgb, (int) (thumbBase * alpha)));
     }
 }

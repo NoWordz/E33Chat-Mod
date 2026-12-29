@@ -1,4 +1,6 @@
 package com.niuqu.e33chat.store;
+
+import com.niuqu.e33chat.render.ConversationHistory;
 import com.niuqu.e33chat.ChatBubbleClientSetup;
 import com.niuqu.e33chat.config.ChatBubbleConfig;
 
@@ -39,7 +41,7 @@ public class ChatMessageStore {
     }
 
     private static final int MAX = 10000;
-    private static final List<ChatMessage> messages = new ArrayList<>();
+    private static final ConversationHistory<ChatMessage> messages = new ConversationHistory<>();
     private static int unreadCount = 0;
     private static boolean hasUnreadMentionFlag;
     private static boolean screenOpen = false;
@@ -333,7 +335,7 @@ public class ChatMessageStore {
         boolean whisper,
         String whisperPartner,
         String group
-    ) {
+    ) implements ConversationHistory.Line {
         // Wither helpers: field-level updates without rebuilding 13-arg constructors.
         public ChatMessage withSenderName(Text newSenderName) {
             return new ChatMessage(senderUUID, newSenderName, content, time,
@@ -581,13 +583,15 @@ public class ChatMessageStore {
     }
 
     public static List<ChatMessage> getWhisperMessages(String partnerName) {
-        List<ChatMessage> result = new ArrayList<>();
-        for (ChatMessage msg : messages) {
-            if (msg.whisper() && partnerName.equals(msg.whisperPartner())) {
-                result.add(msg);
-            }
-        }
-        return result;
+        return new ArrayList<>(messages.visible(partnerName));
+    }
+
+    public static List<ChatMessage> conversation(String partnerName) {
+        return messages.visible(partnerName);
+    }
+
+    public static Set<String> recentWhispers() {
+        return messages.recent();
     }
 
     public static List<ChatMessage> getPublicMessages() {
@@ -601,23 +605,11 @@ public class ChatMessageStore {
     }
 
     public static ChatMessage getLatestWhisperWith(String partnerName) {
-        for (int i = messages.size() - 1; i >= 0; i--) {
-            ChatMessage msg = messages.get(i);
-            if (msg.whisper() && partnerName.equals(msg.whisperPartner())) {
-                return msg;
-            }
-        }
-        return null;
+        return messages.latest(partnerName);
     }
 
     public static ChatMessage getLatestPublicMessage() {
-        for (int i = messages.size() - 1; i >= 0; i--) {
-            ChatMessage msg = messages.get(i);
-            if (!msg.whisper()) {
-                return msg;
-            }
-        }
-        return null;
+        return messages.latest(null);
     }
 
     private static final Set<String> unreadWhisperPartners = new java.util.HashSet<>();

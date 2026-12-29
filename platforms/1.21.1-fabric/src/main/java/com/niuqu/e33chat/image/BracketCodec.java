@@ -32,52 +32,71 @@ public final class BracketCodec {
         public ImageRef(String url, String name) { this(url, name, false); }
     }
 
-    public record ParseResult(Text textWithoutImages, List<ImageRef> images) {}
+    /** A text block before each image, followed by the trailing text block. */
+    public record ParseResult(Text textWithoutImages, List<ImageRef> images, List<Text> blocks) {
+        public ParseResult(Text text, List<ImageRef> images) {
+            this(text, images, legacyBlocks(text, images.size()));
+        }
+        private static List<Text> legacyBlocks(Text text, int count) {
+            var blocks = new ArrayList<Text>();
+            blocks.add(text);
+            for (int i = 0; i < count; i++) blocks.add(Text.empty());
+            return blocks;
+        }
+    }
 
     private BracketCodec() {}
 
-    /**
-     * Splits {@code text} into plain segments and image refs. Each image ref
-     * remembers the segment index it appeared in; segments render in order,
-     * images render after the text as card rows.
-     */
     public static ParseResult parse(Text text) {
-        if (text == null) return new ParseResult(text, List.of());
-        String plain = text.getString();
-        Matcher m = BRACKET.matcher(plain);
-        if (!m.find()) return new ParseResult(text, List.of());
+        return decode(text, null);
+    }
 
-        List<ImageRef> images = new ArrayList<>();
-        MutableText out = Text.empty();
-        boolean[] hasText = {false};
-        // Walk the styled tree once, copying every character range that is not
-        // part of a bracket block (bracket blocks are stripped, styles kept).
-        text.visit((style, part) -> {
-            int partStart = 0;
-            Matcher local = BRACKET.matcher(part);
-            while (local.find()) {
-                if (local.start() > partStart) {
-                    out.append(Text.literal(part.substring(partStart, local.start())).fillStyle(style));
-                    hasText[0] = true;
+    /** Match the resolved string, then slice the original styled runs at the same offsets. */
+    private static ParseResult decode(Text text, Text placeholder) {
+        if (text == null) return new ParseResult(null, List.of());
+        var matcher = BRACKET.matcher(text.getString());
+        if (!matcher.find()) return new ParseResult(text, List.of());
+        var images = new ArrayList<ImageRef>();
+        var blocks = new ArrayList<Text>();
+        var result = Text.empty();
+        class Cursor {
+            int offset;
+            boolean matched = true;
+            MutableText block = Text.empty();
+
+            void append(Style style, String part) {
+                int end = offset + part.length();
+                int pos = offset;
+                while (pos < end) {
+                    if (!matched || pos < matcher.start()) {
+                        int stop = matched ? Math.min(end, matcher.start()) : end;
+                        block.append(Text.literal(part.substring(pos - offset, stop - offset)).fillStyle(style));
+                        pos = stop;
+                    } else {
+                        pos = Math.min(end, matcher.end());
+                        if (pos < matcher.end()) break;
+                        var ref = parseAttrs(matcher.group(2), matcher.group(1));
+                        if (placeholder != null) block.append(placeholder.copy().fillStyle(style));
+                        else if (ref != null) {
+                            images.add(ref);
+                            blocks.add(block);
+                            result.append(block);
+                            block = Text.empty();
+                        }
+                        matched = matcher.find();
+                    }
                 }
-                ImageRef ref = parseAttrs(local.group(2), local.group(1));
-                if (ref != null) images.add(ref);
-                partStart = local.end();
+                offset = end;
             }
-            if (partStart < part.length()) {
-                out.append(Text.literal(part.substring(partStart)).fillStyle(style));
-                hasText[0] = true;
-            }
+        }
+        var cursor = new Cursor();
+        text.visit((style, part) -> {
+            cursor.append(style, part);
             return Optional.empty();
         }, Style.EMPTY);
-
-        // No bracket survived the visit pass (e.g. styles split the code) —
-        // fall back to a plain-text strip so the code never shows raw in the bubble.
-        if (images.isEmpty() && !hasText[0]) {
-            String stripped = m.replaceAll("");
-            return new ParseResult(Text.literal(stripped).setStyle(text.getStyle()), List.of());
-        }
-        return new ParseResult(out, images);
+        blocks.add(cursor.block);
+        result.append(cursor.block);
+        return new ParseResult(result, List.copyOf(images), List.copyOf(blocks));
     }
 
     /**
@@ -109,27 +128,20 @@ public final class BracketCodec {
      */
     public static Text toPlaceholderText(Text text) {
         if (text == null) return null;
-        Matcher m = BRACKET.matcher(text.getString());
-        if (!m.find()) return text;
-        MutableText out = Text.empty();
         Text placeholder = Text.translatable("e33chat.image.placeholder")
             .formatted(Formatting.GREEN);
-        text.visit((style, part) -> {
-            int partStart = 0;
-            Matcher local = BRACKET.matcher(part);
-            while (local.find()) {
-                if (local.start() > partStart) {
-                    out.append(Text.literal(part.substring(partStart, local.start())).fillStyle(style));
-                }
-                out.append(placeholder.copy().fillStyle(style));
-                partStart = local.end();
-            }
-            if (partStart < part.length()) {
-                out.append(Text.literal(part.substring(partStart)).fillStyle(style));
-            }
-            return Optional.empty();
-        }, Style.EMPTY);
-        return out;
+        return decode(text, placeholder).textWithoutImages();
+    }
+
+    public static String preview(String text, String placeholder) {
+        if (!text.contains("[[")) return text;
+        Matcher matcher = BRACKET.matcher(text);
+        StringBuilder result = new StringBuilder();
+        while (matcher.find()) {
+            if (parseAttrs(matcher.group(2), matcher.group(1)) != null)
+                matcher.appendReplacement(result, Matcher.quoteReplacement(placeholder));
+        }
+        return matcher.appendTail(result).toString();
     }
 
     private static ImageRef parseAttrs(String attrs, String tag) {

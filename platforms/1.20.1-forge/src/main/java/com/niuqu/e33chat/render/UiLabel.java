@@ -40,10 +40,12 @@ public final class UiLabel {
     }
     public static void centered(GuiGraphics g, String text, Style style, int centerX, int centerY, int limit, int argb) {
         var mc = Minecraft.getInstance();
-        int scale = Math.max(1, Math.min(4, (int)Math.ceil(UiViewport.pixels(mc.getWindow().getGuiScale()))));
+        int scale = DesktopLabels.rasterScale(Math.abs(g.pose().last().pose().m00()) * mc.getWindow().getGuiScale());
         var label = CACHE.run(text, style, limit, scale, argb);
-        int width = label == null ? 0 : label.width() - 2;
-        draw(g, text, style, centerX - width/2, centerY, limit, argb, false);
+        if (label != null) {
+            ColoredTextureRenderer.drawGlyphs(g, label.quads(), Texture::id,
+                    centerX-label.width()/2, centerY-label.height()/2, DesktopLabels.tint(text, argb), !DesktopLabels.composed(text));
+        }
     }
     public static int labelWidth(String text, Style style) { return CACHE.labelWidth(text, style); }
     public static int bodyWidth(String value) {
@@ -78,11 +80,11 @@ public final class UiLabel {
     public static void draw(GuiGraphics g, String text, Style style, int x, int centerY, int limit, int argb, boolean right) {
         if (limit < 3 || text.isBlank() || (argb >>> 24) < 4) return;
         var mc = Minecraft.getInstance();
-        int scale = Math.max(1, Math.min(4, (int)Math.ceil(UiViewport.pixels(mc.getWindow().getGuiScale()))));
+        int scale = DesktopLabels.rasterScale(Math.abs(g.pose().last().pose().m00()) * mc.getWindow().getGuiScale());
         var label = CACHE.run(text, style, limit, scale, argb);
         if (label != null) {
             ColoredTextureRenderer.drawGlyphs(g, label.quads(), Texture::id,
-                    right ? x-label.width()+1 : x-1, centerY-label.height()/2, DesktopLabels.tint(text, argb));
+                    right ? x-label.width()+1 : x-1, centerY-label.height()/2, DesktopLabels.tint(text, argb), !DesktopLabels.composed(text));
         }
     }
 

@@ -1,4 +1,5 @@
 package com.niuqu.e33chat.ui;
+import com.niuqu.e33chat.render.SmoothScrollPane;
 import com.niuqu.e33chat.render.UiTokens;
 import com.niuqu.e33chat.render.UiViewport;
 import com.niuqu.e33chat.render.UiFeedback;
@@ -26,6 +27,11 @@ public class ChatEmojiPanel {
     private static final int KAO_COLS = 2;
     private static final int KAO_COL_W = 90;
     private static final int EMOTE_SLOT = 26;
+
+    private static boolean overDelete(int mx, int my, int x, int y) {
+        return mx >= x + EMOTE_SLOT - UiTokens.SECTION && mx < x + EMOTE_SLOT
+                && my >= y && my < y + UiTokens.SECTION;
+    }
 
     /**
      * Emotes whose file name says they are animated, so the grid can mark them.
@@ -102,7 +108,8 @@ public class ChatEmojiPanel {
     };
 
     public boolean visible;
-    public int scroll;
+    private final SmoothScrollPane pane = new SmoothScrollPane(net.minecraft.Util::getMillis);
+    public void resetScroll() { pane.setOffset(0); }
     public int tab;
 
     /** Screen 注入的关闭请求钩子（播放关闭动画）；null 时直接隐藏（D07-6）。 */
@@ -148,7 +155,7 @@ public class ChatEmojiPanel {
         }
         int cy = py + TAB_H + UiTokens.HAIRLINE;
         int ch = panelHeight(barTop) - TAB_H - UiTokens.HAIRLINE;
-        RoundRectRenderer.fill(g, px+UiTokens.COMPACT, cy-UiTokens.HAIRLINE, px+pw-UiTokens.COMPACT, cy, 0, ChatBubbleTheme.alphaBlend(c.divider(), a255));
+        RoundRectRenderer.fill(g, px+UiTokens.COMPACT, cy-UiTokens.HAIRLINE, px+pw-UiTokens.COMPACT, cy, 0, ChatBubbleTheme.fade(c.divider(), alpha));
 
         if (isKaomoji) {
             renderKaomojiList(g, mouseX, mouseY, font, c, px, cy, pw, ch, alpha);
@@ -157,6 +164,15 @@ public class ChatEmojiPanel {
         } else {
             renderEmojiGrid(g, mouseX, mouseY, font, c, px, cy, pw, ch, gridCols(pw), alpha);
         }
+    }
+
+    private void beginGrid(GuiGraphics g, ChatBubbleTheme.Colors c, int px, int cy, int pw, int ch,
+                           int totalH, float alpha) {
+        int maxScroll = Math.max(0, totalH - ch);
+        pane.tick(maxScroll, com.niuqu.e33chat.config.ChatBubbleConfig.ANIMATION_ENABLED.get());
+        RoundRectRenderer.popupThumb(g, px + pw - UiTokens.TIGHT, cy + UiTokens.XS, ch - UiTokens.SM,
+                pane.offset(), maxScroll, ChatBubbleTheme.fade(c.scrollbar(), alpha));
+        RoundRectRenderer.clip(g, px + UiTokens.SM, cy + UiTokens.XS, px + pw - UiTokens.SM, cy + ch - UiTokens.XS);
     }
 
     private void renderEmoteGrid(GuiGraphics g, int mouseX, int mouseY,
@@ -168,22 +184,18 @@ public class ChatEmojiPanel {
         int n = emotes.size() + 1; // +1 add slot
         int rows = (n + cols - 1) / cols;
         int totalH = rows * EMOTE_SLOT + UiTokens.SM;
-        int maxScroll = Math.max(0, totalH - ch);
-        scroll = Mth.clamp(scroll, 0, maxScroll);
-
-        RoundRectRenderer.clip(g, px + UiTokens.HAIRLINE, cy + UiTokens.HAIRLINE, px + pw - UiTokens.HAIRLINE, cy + ch - UiTokens.HAIRLINE);
-        int sy = cy + UiTokens.XS - scroll;
+        beginGrid(g, c, px, cy, pw, ch, totalH, alpha);
+        int sy = cy + UiTokens.XS - pane.offset();
         for (int i = 0; i < n; i++) {
             int col = i % cols;
             int row = i / cols;
             int ex = px + UiTokens.edge(pw, cols * EMOTE_SLOT) + col * EMOTE_SLOT;
             int ey = sy + row * EMOTE_SLOT;
             if (ey + EMOTE_SLOT <= cy || ey >= cy + ch) continue;
-            boolean hover = mouseX >= ex && mouseX <= ex + EMOTE_SLOT - 1
-                && mouseY >= ey && mouseY <= ey + EMOTE_SLOT - 1;
-            float level = feedback.level(i * 3 + tab, UiFeedback.Family.TOOL,
-                    mouseX >= ex && mouseX < ex + EMOTE_SLOT && mouseY >= ey && mouseY < ey + EMOTE_SLOT
-                            && mouseY >= cy + UiTokens.XS && mouseY < cy + ch - UiTokens.XS, false);
+            boolean hover = mouseX >= ex && mouseX < ex + EMOTE_SLOT
+                    && mouseY >= ey && mouseY < ey + EMOTE_SLOT
+                    && mouseY >= cy + UiTokens.XS && mouseY < cy + ch - UiTokens.XS;
+            float level = feedback.level(i * 3 + tab, UiFeedback.Family.TOOL, hover, false);
             RoundRectRenderer.inset(g, ex, ey, ex+EMOTE_SLOT-UiTokens.HAIRLINE, ey+EMOTE_SLOT-UiTokens.HAIRLINE, UiFeedback.Family.TOOL.radius,
                     c.emphasis(c.popupHover(), level, alpha));
             if (i < emotes.size()) {
@@ -205,7 +217,7 @@ public class ChatEmojiPanel {
                             ex+EMOTE_SLOT/2, ey+EMOTE_SLOT-UiTokens.COMPACT, EMOTE_SLOT-UiTokens.XS, ChatBubbleTheme.alphaBlend(c.textSecondary(), a255));
                 }
                 if (hover) {
-                    boolean overDelete = mouseX >= ex+EMOTE_SLOT-UiTokens.SECTION && mouseY <= ey+UiTokens.SECTION;
+                    boolean overDelete = overDelete(mouseX, mouseY, ex, ey);
                     int deleteBg = overDelete ? c.dangerSurface(1f) : c.popupBg();
                     RoundRectRenderer.inset(g, ex+EMOTE_SLOT-UiTokens.SECTION, ey, ex+EMOTE_SLOT, ey+UiTokens.SECTION, UiFeedback.Family.TOOL.radius,
                             ChatBubbleTheme.fade(deleteBg, alpha));
@@ -227,11 +239,8 @@ public class ChatEmojiPanel {
         int a255 = (int) (255 * alpha);
         int rows = (EMOTES.length + cols - 1) / cols;
         int totalH = rows * SLOT + UiTokens.SM;
-        int maxScroll = Math.max(0, totalH - ch);
-        scroll = Mth.clamp(scroll, 0, maxScroll);
-
-        RoundRectRenderer.clip(g, px + UiTokens.HAIRLINE, cy + UiTokens.HAIRLINE, px + pw - UiTokens.HAIRLINE, cy + ch - UiTokens.HAIRLINE);
-        int sy = cy + UiTokens.XS - scroll;
+        beginGrid(g, c, px, cy, pw, ch, totalH, alpha);
+        int sy = cy + UiTokens.XS - pane.offset();
         for (int i = 0; i < EMOTES.length; i++) {
             int col = i % cols;
             int row = i / cols;
@@ -257,11 +266,8 @@ public class ChatEmojiPanel {
         int kCols = kaomojiCols(pw);
         int kColW = (pw - UiTokens.LG) / kCols;
         int totalH = ((KAO.length + kCols - 1) / kCols) * KAO_ITEM_H + UiTokens.SM;
-        int maxScroll = Math.max(0, totalH - ch);
-        scroll = Mth.clamp(scroll, 0, maxScroll);
-
-        RoundRectRenderer.clip(g, px + UiTokens.HAIRLINE, cy + UiTokens.HAIRLINE, px + pw - UiTokens.HAIRLINE, cy + ch - UiTokens.HAIRLINE);
-        int sy = cy + UiTokens.XS - scroll;
+        beginGrid(g, c, px, cy, pw, ch, totalH, alpha);
+        int sy = cy + UiTokens.XS - pane.offset();
         for (int i = 0; i < KAO.length; i++) {
             int col = i % kCols;
             int row = i / kCols;
@@ -310,7 +316,7 @@ public class ChatEmojiPanel {
             int t = ((mx - px + 1) * 3 - 1) / pw;
             feedback.press(-1 - t, net.minecraft.Util.getMillis());
             tab = t;
-            scroll = 0;
+            resetScroll();
             return "";
         }
 
@@ -321,7 +327,7 @@ public class ChatEmojiPanel {
             int cw = (pw - UiTokens.LG) / cols;
             int col = gridColumn(mx, px + UiTokens.edge(pw, cols * cw) - UiTokens.SM, cw, cols);
             if (col < 0) return null;
-            int row = (my - cy - UiTokens.XS + scroll) / KAO_ITEM_H;
+            int row = (my - cy - UiTokens.XS + pane.offset()) / KAO_ITEM_H;
             int idx = row * cols + col;
             if (idx >= 0 && idx < KAO.length) {
                 feedback.press(idx * 3 + tab, net.minecraft.Util.getMillis());
@@ -332,15 +338,14 @@ public class ChatEmojiPanel {
             java.util.List<java.io.File> emotes = EmoteStore.list();
             int col = gridColumn(mx, px + UiTokens.edge(pw, cols * EMOTE_SLOT) - UiTokens.SM, EMOTE_SLOT, cols);
             if (col < 0) return null;
-            int row = (my - cy - UiTokens.XS + scroll) / EMOTE_SLOT;
+            int row = (my - cy - UiTokens.XS + pane.offset()) / EMOTE_SLOT;
             int idx = row * cols + col;
             if (idx < 0) return null;
             if (idx < emotes.size()) {
                 java.io.File f = emotes.get(idx);
                 int ex = px + UiTokens.edge(pw, cols * EMOTE_SLOT) + col * EMOTE_SLOT;
-                int ey = cy + UiTokens.XS - scroll + row * EMOTE_SLOT;
-                if (mx >= ex + EMOTE_SLOT - UiTokens.SECTION && mx <= ex + EMOTE_SLOT
-                    && my >= ey && my <= ey + UiTokens.SECTION)
+                int ey = cy + UiTokens.XS - pane.offset() + row * EMOTE_SLOT;
+                if (overDelete(mx, my, ex, ey))
                     return "@EMOTE_DEL:" + f.getAbsolutePath();
                 return "@EMOTE:" + f.getAbsolutePath();
             }
@@ -350,7 +355,7 @@ public class ChatEmojiPanel {
             int cols = gridCols(pw);
             int col = gridColumn(mx, px + UiTokens.edge(pw, cols * SLOT) - UiTokens.SM, SLOT, cols);
             if (col < 0) return null;
-            int row = (my - cy - UiTokens.XS + scroll) / SLOT;
+            int row = (my - cy - UiTokens.XS + pane.offset()) / SLOT;
             int idx = row * cols + col;
             if (idx >= 0 && idx < EMOTES.length) {
                 feedback.press(idx * 3 + tab, net.minecraft.Util.getMillis());
@@ -381,6 +386,7 @@ public class ChatEmojiPanel {
         }
         int ch = panelHeight(barTop) - TAB_H - UiTokens.HAIRLINE;
         int maxScroll = Math.max(0, totalH - ch);
-        scroll = Mth.clamp(scroll - (int) Math.copySign(Math.ceil(Math.abs(scrollY)), scrollY) * (isCustom ? EMOTE_SLOT : SLOT), 0, maxScroll);
+        int pitch = isCustom ? EMOTE_SLOT : isKaomoji ? KAO_ITEM_H : SLOT;
+        pane.wheel(scrollY, pitch, maxScroll, 120);
     }
 }

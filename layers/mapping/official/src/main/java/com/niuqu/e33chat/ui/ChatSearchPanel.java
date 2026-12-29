@@ -15,8 +15,8 @@ import net.minecraft.network.chat.Component;
 
 public class ChatSearchPanel {
     static final int PANEL_W = 180;
-    static final int PANEL_H = 22;
-    static final int INPUT_H = 14;
+    static final int PANEL_H = ComposerLayout.FIELD;
+    static final int INPUT_H = ComposerLayout.FIELD;
     public static final int HIGHLIGHT = 0xFFFFFF55;
 
     private final UiFeedback feedback = new UiFeedback();
@@ -32,7 +32,7 @@ public class ChatSearchPanel {
 
     // 宽度也随聊天面板收缩（仅 clamp 不收缩时，180 > 166 依然左溢出 16px）
     private static int fitW(int panelWidth) {
-        return ComposerLayout.popupWidth(PANEL_W, panelWidth);
+        return ComposerLayout.popupWidth(panelWidth, panelWidth);
     }
 
     public void render(GuiGraphics g, int mouseX, int mouseY,
@@ -47,11 +47,10 @@ public class ChatSearchPanel {
         int px = ComposerLayout.popupLeft(panelX);
         int py = ComposerLayout.popupTop(barTop, PANEL_H);
 
-        com.niuqu.e33chat.render.RoundRectRenderer.floatingPanel(g, px, py, w, PANEL_H, c.popupBg(), alpha);
 
-        int inputX = px + UiTokens.SM;
-        int inputY = py + UiTokens.SM;
-        int inputW = w - UiTokens.LG;
+        int inputX = px;
+        int inputY = py;
+        int inputW = w;
 
         String counter = "";
         int counterW = 0;
@@ -65,24 +64,24 @@ public class ChatSearchPanel {
 
         boolean hoverInput = mouseX >= inputX && mouseX < inputX + inputW
             && mouseY >= inputY && mouseY < inputY + INPUT_H;
-        com.niuqu.e33chat.render.RoundRectRenderer.card(g, inputX, inputY, inputX + inputW, inputY + INPUT_H, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, UiTokens.SM),
-            ChatBubbleTheme.fade(c.field(feedback.level("edit", UiFeedback.Family.FIELD, hoverInput, searchInput.isFocused())), alpha));
+        com.niuqu.e33chat.render.RoundRectRenderer.field(g, inputX, inputY, inputW, INPUT_H, c,
+                feedback.level("edit", UiFeedback.Family.FIELD, hoverInput, searchInput.isFocused()), alpha);
 
         if (!counter.isEmpty()) {
             int cc = searchMatches.isEmpty() ? c.textMuted() : c.textSecondary();
-            UiLabel.draw(g, counter, Style.META, inputX+inputW-UiTokens.XS, inputY+INPUT_H/2, counterW, ChatBubbleTheme.alphaBlend(cc, a255), true);
+            UiLabel.draw(g, counter, Style.LABEL, inputX+inputW-UiTokens.MD, inputY+INPUT_H/2, counterW, ChatBubbleTheme.alphaBlend(cc, a255), true);
         }
 
-        int editW = inputW - UiTokens.SM - counterW;
-        searchInput.setX(inputX + UiTokens.XS);
+        int editW = inputW - UiTokens.LG - counterW;
+        searchInput.setX(inputX + UiTokens.MD);
         searchInput.setWidth(editW - UiTokens.SM);
-        searchInput.setY(inputY + UiTokens.TIGHT);
-        searchInput.setHeight(INPUT_H - UiTokens.XS);
+        searchInput.setY(inputY + UiTokens.MD);
+        searchInput.setHeight(INPUT_H - UiTokens.LG);
         searchInput.setVisible(true);
 
         if (searchInput.getValue().isEmpty()) {
             String ph = Component.translatable("e33chat.search.placeholder").getString();
-            UiLabel.draw(g, ph, Style.META, inputX+UiTokens.XS, inputY+INPUT_H/2, editW-UiTokens.COMPACT, ChatBubbleTheme.alphaBlend(c.textMuted(), a255), false);
+            UiLabel.draw(g, ph, Style.LABEL, inputX+UiTokens.MD, inputY+INPUT_H/2, editW-UiTokens.COMPACT, ChatBubbleTheme.alphaBlend(c.textMuted(), a255), false);
         }
     }
 

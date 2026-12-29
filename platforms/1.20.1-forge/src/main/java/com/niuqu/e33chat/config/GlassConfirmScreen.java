@@ -28,15 +28,30 @@ final class GlassConfirmScreen extends Screen {
         height = viewport.height();
         int buttonWidth = panelHalf() - UiTokens.XL - UiTokens.SM;
         int y = height/2 + UiTokens.LG;
-        yes = addRenderableWidget(new GlassButton(Component.translatable("e33chat.config.discard.title"), b -> answer.accept(true), width/2-buttonWidth-UiTokens.SM, y, buttonWidth, 20));
-        no = addRenderableWidget(new GlassButton(Component.translatable("gui.cancel"), b -> answer.accept(false), width/2+UiTokens.SM, y, buttonWidth, 20));
+        yes = addRenderableWidget(new GlassButton(Component.translatable("e33chat.config.discard.title"), b -> finish(true), width/2-buttonWidth-UiTokens.SM, y, buttonWidth, 20));
+        no = addRenderableWidget(new GlassButton(Component.translatable("gui.cancel"), b -> finish(false), width/2+UiTokens.SM, y, buttonWidth, 20));
     }
 
-    @Override public void onClose() { answer.accept(false); }
+    @Override public void onClose() { finish(false); }
+    private final UiFeedback.ScreenSlide slide = new UiFeedback.ScreenSlide();
+    private boolean result;
+
+    private void finish(boolean accepted) {
+        if (slide.closing()) return;
+        result = accepted;
+        if (com.niuqu.e33chat.config.ChatBubbleConfig.ANIMATION_ENABLED.get()) slide.close(net.minecraft.Util.getMillis());
+        else answer.accept(result);
+    }
+
+    @Override public void tick() {
+        super.tick();
+        if (slide.finished(net.minecraft.Util.getMillis())) answer.accept(result);
+    }
+
     private GlassButton armed;
     @Override public boolean mouseClicked(double x, double y, int button) {
-        if (button != 0) return false;
-        double mx = viewport.logical(x), my = viewport.logical(y);
+        if (slide.closing() || button != 0) return false;
+        double mx = viewport.logical(x), my = viewport.logical(y) - slide.offset();
         armed = yes.isMouseOver(mx, my) ? yes : no.isMouseOver(mx, my) ? no : null;
         if (armed == null) return false;
         armed.held = true;
@@ -47,20 +62,24 @@ final class GlassConfirmScreen extends Screen {
         var target = armed;
         target.held = false;
         armed = null;
-        return target.mouseClicked(viewport.logical(x), viewport.logical(y), button);
+        return target.mouseClicked(viewport.logical(x), viewport.logical(y) - slide.offset(), button);
     }
     @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        var glassBefore = com.niuqu.e33chat.config.ChatBubbleConfig.GLASS_MODE.get().enter();
+        var glassBefore = com.niuqu.e33chat.config.ChatBubbleConfig.layers().enter();
         var previous = viewport.enter();
+        float opacityBefore = UiFeedback.opacity();
+        slide.frame(net.minecraft.Util.getMillis(), UiFeedback.POPUP_TRAVEL, com.niuqu.e33chat.config.ChatBubbleConfig.ANIMATION_ENABLED.get());
         g.pose().pushPose();
         try {
             g.pose().scale(viewport.poseScale(), viewport.poseScale(), 1f);
-            if (GlassMode.current() != GlassMode.DEFAULT && com.niuqu.e33chat.config.ChatBubbleConfig.BLUR_ENABLED.get()) {
+            if (com.niuqu.e33chat.config.ChatBubbleConfig.BLUR_ENABLED.get()) {
                 g.flush();
-                com.niuqu.e33chat.render.BlurRenderer.blurPanel(width, height);
+                com.niuqu.e33chat.render.BlurRenderer.blurPanel(width, height, slide.backdrop(com.niuqu.e33chat.config.ChatBubbleConfig.BLUR_STRENGTH.get()));
             }
-            renderInterface(g, viewport.pointer(mouseX), viewport.pointer(mouseY), partialTick);
+            UiFeedback.opacity(opacityBefore * slide.alpha());
+            renderInterface(g, viewport.pointer(mouseX), viewport.pointer(mouseY) - slide.offset(), partialTick);
         } finally {
+            UiFeedback.opacity(opacityBefore);
             g.pose().popPose();
             UiViewport.restore(previous);
             GlassMode.restore(glassBefore);
@@ -72,6 +91,7 @@ final class GlassConfirmScreen extends Screen {
         var c = ChatBubbleConfig.THEME.get().colors();
         int x = width/2, y = height/2;
         RoundRectRenderer.rect(g, 0, 0, width, height, c.scrim());
+        g.pose().translate(0, slide.offset(), 0);
         RoundRectRenderer.floatingPanel(g, x-panelHalf(), y-40, 2*panelHalf(), 80, c.popupBg(), 1f);
         UiLabel.centered(g, title.getString(), DesktopLabels.Style.HEADING, x, y-25, 2*(panelHalf()-UiTokens.XL), c.textPrimary());
         UiLabel.centered(g, message.getString(), x, y-UiTokens.LG, 2*(panelHalf()-UiTokens.XL), c.textSecondary());

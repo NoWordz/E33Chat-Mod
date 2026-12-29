@@ -30,8 +30,25 @@ public final class AnnouncementScreen extends EcScreen {
     private boolean failed, armed;
 
     public static void check(Minecraft mc) {
-        if (checked || !(mc.screen instanceof TitleScreen title) || mc.getOverlay() != null) return;
+        if (checked || mc.getOverlay() != null) return;
+        if (!migrated && mc.screen instanceof TitleScreen) {
+            migrate(mc);
+            migrated = true;
+        }
+        if (!(mc.screen instanceof com.niuqu.e33chat.render.ChatBubbleScreen chat)) return;
+        if (!migrated) {
+            migrate(mc);
+            migrated = true;
+        }
         checked = true;
+        var assets = new ClientAssets(mc.gameDirectory.toPath());
+        var notice = new Announcement(assets.receipt());
+        if (!notice.read()) mc.setScreen(new AnnouncementScreen(chat, notice));
+    }
+
+    private static boolean migrated;
+
+    private static void migrate(Minecraft mc) {
         var assets = new ClientAssets(mc.gameDirectory.toPath());
         assets.migrateEmotes(net.minecraftforge.fml.loading.FMLPaths.CONFIGDIR.get());
         var config = ChatBubbleConfig.PANEL_BG_IMAGE;
@@ -40,8 +57,6 @@ public final class AnnouncementScreen extends EcScreen {
             config.set(path);
             config.save();
         }
-        var notice = new Announcement(assets.receipt());
-        if (!notice.read()) mc.setScreen(new AnnouncementScreen(title, notice));
     }
 
     private AnnouncementScreen(Screen parent, Announcement notice) {
@@ -85,11 +100,19 @@ public final class AnnouncementScreen extends EcScreen {
         return dx >= 0 && dx < r.length ? i+scroll : -1;
     }
 
+    @Override protected boolean slidesIn() { return true; }
+    @Override protected void backdrop(GuiGraphics g) {
+        g.fill(0, 0, width, height, com.niuqu.e33chat.render.ChatBubbleTheme.fade(0x99000000, slide.alpha()));
+    }
+    @Override public void tick() {
+        super.tick();
+        if (slide.finished(net.minecraft.Util.getMillis())) minecraft.setScreen(parent);
+    }
+
     @Override protected void renderContent(GuiGraphics g, int mx, int my, float tick) {
         var c = ChatBubbleConfig.THEME.get().colors();
-        g.fill(0, 0, width, height, 0x99000000);
-        RoundRectRenderer.floatingPanel(g, x, y, w, h, c.configBg(), GlassMode.current().chrome, UiTokens.SURFACE_RADIUS+6);
-        RoundRectRenderer.fill(g, x+6, y+26, x+w-6, y+h-32, UiTokens.SURFACE_RADIUS, GlassMode.current().content(c.panelBg()));
+        RoundRectRenderer.floatingPanel(g, x, y, w, h, c.configBg(), GlassMode.current().chrome(), UiTokens.SURFACE_RADIUS+6);
+        RoundRectRenderer.inset(g, x+6, y+26, x+w-6, y+h-32, UiTokens.SURFACE_RADIUS, GlassMode.current().content(c.panelBg()));
         UiLabel.draw(g, title.getString(), Style.HEADING, x+14, y+13, w-28, c.configTitle(), false);
         for (int i=0; i<capacity; i++) {
             Row r = rows.get(scroll+i);
@@ -99,7 +122,8 @@ public final class AnnouncementScreen extends EcScreen {
                 int left = x+18+r.offset, right = left+r.length;
                 boolean hot = row(mx,my)==scroll+i;
                 float level = feedback.level(r.url, UiFeedback.Family.ACTION, hot, false);
-                int ink = UiFeedback.tint(c.configSection(), c.textPrimary(), hot && pressedLink==scroll+i ? .65f : .28f*level);
+                level = feedback.heldLevel(r.url, level, hot && pressedLink == scroll+i);
+                int ink = UiFeedback.tint(c.configSection(), c.textPrimary(), .28f * level);
                 UiLabel.draw(g, r.link, Style.LABEL, left, top+7, r.length+1, ink, false);
                 RoundRectRenderer.rect(g, left, top+12, right, top+13, ink);
                 if (!r.suffix.isEmpty()) UiLabel.draw(g, r.suffix, Style.LABEL, right, top+7, w-36-r.offset-r.length, c.textPrimary(), false);
@@ -107,7 +131,7 @@ public final class AnnouncementScreen extends EcScreen {
         }
         if (capacity < rows.size()) {
             int top = y+32+scroll*capacity*15/rows.size();
-            RoundRectRenderer.fill(g, x+w-11, top, x+w-9, top+capacity*capacity*15/rows.size(), 1, c.scrollbar());
+            RoundRectRenderer.inset(g, x+w-11, top, x+w-9, top+capacity*capacity*15/rows.size(), 1, c.scrollbar());
         }
         if (failed) UiLabel.draw(g, "无法保存，请重试", Style.LABEL, x+14, y+h-16, w-122, c.textPrimary(), false);
         notice.shown(now());
@@ -127,6 +151,7 @@ public final class AnnouncementScreen extends EcScreen {
     @Override protected boolean logicalClicked(double mx, double my, int b) {
         if (b!=0) return false;
         armed = over(mx,my) && notice.remaining(now())==0;
+        armedAction = armed ? "ok" : null;
         if (armed) feedback.press("ok", net.minecraft.Util.getMillis());
         pressedLink = row(mx,my);
         return true;
@@ -138,11 +163,15 @@ public final class AnnouncementScreen extends EcScreen {
         if (i>=0 && i==row(mx,my)) net.minecraft.Util.getPlatform().openUri(java.net.URI.create(rows.get(i).url));
         if (armed && over(mx,my)) confirm();
         armed = false;
+        armedAction = null;
         return true;
     }
     private void confirm() {
         try {
-            if (notice.confirm(now())) minecraft.setScreen(parent);
+            if (!slide.closing() && notice.confirm(now())) {
+                if (com.niuqu.e33chat.config.ChatBubbleConfig.ANIMATION_ENABLED.get()) slide.close(net.minecraft.Util.getMillis());
+                else minecraft.setScreen(parent);
+            }
         } catch (java.io.IOException e) {
             failed = true;
             System.getLogger(getClass().getName()).log(System.Logger.Level.ERROR, "Cannot save announcement receipt", e);

@@ -136,9 +136,11 @@ public class ChatBubbleClientSetup implements ClientModInitializer {
             com.niuqu.e33chat.network.ClientHelloPayload.send();
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            com.niuqu.e33chat.render.UiLabel.clear();
             com.niuqu.e33chat.chat.GroupChannelState.reset();
             // Animated GIFs hold one GPU texture per frame; a new server must
             // not inherit the old one's texture set.
+            com.niuqu.e33chat.image.ImageLoader.resetAll();
             com.niuqu.e33chat.image.AnimatedImageLoader.resetAll();
         });
         ClientPlayNetworking.registerGlobalReceiver(com.niuqu.e33chat.network.GroupChatPayload.ID, (payload, context) -> {
@@ -160,6 +162,7 @@ public class ChatBubbleClientSetup implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            com.niuqu.e33chat.compat.NativeFileDialog.tick(client.getWindow().getHandle());
             com.niuqu.e33chat.config.AnnouncementScreen.check(client);
             ImageLoader.tick();
             com.niuqu.e33chat.image.AnimatedImageLoader.tick();

@@ -22,7 +22,11 @@ class ChatSidebarTest {
 
     @Test
     void width_constant() {
-        assertEquals(112, ChatSidebar.WIDTH);
-        assertEquals(ComposerLayout.LIST, ChatSidebar.WIDTH);
+        assertEquals(112, ComposerLayout.LIST);
+        assertEquals(112, ComposerLayout.listWidth(400, ComposerLayout.LIST));
+        assertEquals(88, ComposerLayout.listWidth(400, 40));
+        assertEquals(172, ComposerLayout.listWidth(300, 200));
+        assertEquals(200, ComposerLayout.listWidth(400, 200));
+        assertEquals(400, ComposerLayout.listClip(200, 10, 80, 2, 2, 4, 0).w());
     }
 }

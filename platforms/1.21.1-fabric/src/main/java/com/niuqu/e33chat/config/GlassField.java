@@ -1,5 +1,5 @@
 package com.niuqu.e33chat.config;
-import com.niuqu.e33chat.render.UiTokens;
+import com.niuqu.e33chat.render.ControlPaint;
 
 import com.niuqu.e33chat.render.RoundRectRenderer;
 import com.niuqu.e33chat.render.ChatBubbleTheme;
@@ -21,7 +21,7 @@ final class GlassField extends DesktopField {
     }
 
     GlassField(Supplier<ChatBubbleTheme.Colors> colors, TextRenderer font, int x, int y, int w, int h, Text label) {
-        super(font, x+UiTokens.SM, y, w-UiTokens.LG, h, label);
+        super(font, x+ControlPaint.TEXT_PAD, y, w-2*ControlPaint.TEXT_PAD, ControlPaint.FIELD, label);
         this.colors = colors;
         setDrawsBackground(false);
     }
@@ -33,16 +33,13 @@ final class GlassField extends DesktopField {
     }
 
     @Override public void renderWidget(DrawContext g, int mx, int my, float delta) {
-        int x = getX()-UiTokens.SM, y = getY(), end = getX()+getWidth()+UiTokens.SM;
+        int x = getX()-ControlPaint.TEXT_PAD, y = getY(), end = getX()+getWidth()+ControlPaint.TEXT_PAD;
         var c = colors == null ? ChatBubbleTheme.preset(com.niuqu.e33chat.ChatBubbleClientSetup.config().theme()).colors() : colors.get();
         setEditableColor(c.textPrimary());
         float level = hover.sample(UiFeedback.Family.FIELD, isHovered(), isFocused(), net.minecraft.util.Util.getMeasuringTimeMs(), com.niuqu.e33chat.ChatBubbleClientSetup.config().animationEnabled());
-        int radius = UiFeedback.Family.FIELD.radius;
-        RoundRectRenderer.card(g, x, y, end, y+getHeight(), radius,
-                isFocused() ? c.focusRing() : UiFeedback.tint(c.divider(), c.focusRing(), level));
-        RoundRectRenderer.fill(g, x+UiTokens.HAIRLINE, y+UiTokens.HAIRLINE, end-UiTokens.HAIRLINE, y+getHeight()-UiTokens.HAIRLINE, radius-1, c.field(level));
+        RoundRectRenderer.field(g, x, y, end-x, getHeight(), c, level, 1f);
         if (hint != null && !isFocused() && getText().isEmpty()) {
-            UiLabel.draw(g, hint, DesktopLabels.Style.META, getX(), y + getHeight()/2, getWidth(), c.textMuted(), false);
+            UiLabel.draw(g, hint, DesktopLabels.Style.LABEL, getX(), y + getHeight()/2, getWidth(), c.textMuted(), false);
         } else {
             paintLine(g, mx, my, delta, y + getHeight()/2, c);
         }

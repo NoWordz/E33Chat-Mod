@@ -48,14 +48,14 @@ public final class UiTokens {
     /** 面板内容边距 */
     public static final int PAD = LG;
     /** 气泡内边距 */
-    public static final int BUBBLE_PAD_X = SM;
-    public static final int BUBBLE_PAD_Y = BUBBLE_PAD_X;
+    public static final int BUBBLE_PAD_X = MD;
+    public static final int BUBBLE_PAD_Y = SM;
     /** 头像与气泡/名字的间距（气泡和名字共用） */
     public static final int AVATAR_GAP = SM;
-    public static final int MESSAGE_NAME_HEIGHT = 11;
-    public static final int AVATAR_NAME_GAP = AVATAR_GAP;
+    public static final int MESSAGE_NAME_HEIGHT = 10;
+    public static final int AVATAR_NAME_GAP = LG;
 
     // ---- 弹层动画时长（07 §1.4/§2.6：进入 200ms ease-out / 退出 150ms ease-in） ----
-    public static final int POPUP_OPEN_MS = 200;
-    public static final int POPUP_CLOSE_MS = 150;
+    public static final int POPUP_OPEN_MS = 190;
+    public static final int POPUP_CLOSE_MS = 160;
 }

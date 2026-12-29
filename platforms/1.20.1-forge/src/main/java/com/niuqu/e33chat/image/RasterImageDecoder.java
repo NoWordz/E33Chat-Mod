@@ -29,16 +29,6 @@ public final class RasterImageDecoder {
     public static DecodedImage decode(byte[] bytes) {
         if (bytes == null || bytes.length == 0) return null;
         try {
-            // PNG fast path (NativeImage.read is PNG-only, no decompression bomb risk here
-            // because NativeImage.read applies its own size checks). NOTE: no
-            // try-with-resources — the returned image must stay alive until the
-            // render thread hands it to NativeImageBackedTexture.
-            if (bytes.length > 8 && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G') {
-                NativeImage img = NativeImage.read(new ByteArrayInputStream(bytes));
-                if (img == null) return null;
-                return new DecodedImage(img, img.getWidth(), img.getHeight());
-            }
-            // Header probe for the rest — getWidth/getHeight only reads the header.
             try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
                 Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
                 if (!readers.hasNext()) return null;
@@ -47,7 +37,14 @@ public final class RasterImageDecoder {
                     reader.setInput(in, true, true);
                     int w = reader.getWidth(0);
                     int h = reader.getHeight(0);
-                    if (w <= 0 || h <= 0 || w > MAX_DIMENSION || h > MAX_DIMENSION) return null;
+                    if (!ImageBounds.fits(w, h, MAX_DIMENSION, (long) MAX_DIMENSION * MAX_DIMENSION)) return null;
+                    if ("png".equalsIgnoreCase(reader.getFormatName())) {
+                        NativeImage image = NativeImage.read(new ByteArrayInputStream(bytes));
+                        if (image == null) return null;
+                        if (image.getWidth() == w && image.getHeight() == h) return new DecodedImage(image, w, h);
+                        image.close();
+                        return null;
+                    }
                     BufferedImage bi;
                     try {
                         bi = reader.read(0);

@@ -9,7 +9,8 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.FileImageInputStream;
 import java.util.Iterator;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -53,48 +54,49 @@ public final class LocalImageSource {
     private LocalImageSource() {}
 
     /** Loads + scales + re-encodes a local image file. Null if unreadable/unsupported. */
-    public static PreparedImage fromFile(File f) {
-        if (f == null || !f.isFile()) return null;
-        try {
-            BufferedImage bi = ImageIO.read(f);
-            if (bi == null) {
-                LOGGER.info("[e33chat] upload: unsupported file {}", f.getName());
-                return null;
-            }
-            return encode(bi, f.getName());
-        } catch (Throwable t) {
-            LOGGER.info("[e33chat] upload: read failed {}: {}", f.getName(), t.toString());
-            return null;
-        }
+    public static PreparedImage fromFile(File file) {
+        return read(file, false) instanceof Prep.Ok result ? result.image() : null;
     }
 
-    /**
-     * Prepare a local file for upload, sending animated sources byte-for-byte.
-     *
-     * <p>{@link #fromFile} runs the file through {@code ImageIO.read} and
-     * re-encodes it as a single PNG — for a GIF that reads only the first frame,
-     * so the animation never reached the upload. Here an animated file passes
-     * through untouched, but only when it fits what the receiver can render;
-     * anything heavier is rejected with a reason rather than quietly downgraded
-     * to a still image, because "sent but frozen" is the bug being fixed.
-     */
-    public static Prep prepare(File f) {
-        if (f == null || !f.isFile()) return new Prep.Ok(null, false);
-        byte[] raw;
-        try {
-            raw = Files.readAllBytes(f.toPath());
-        } catch (Throwable t) {
-            LOGGER.info("[e33chat] upload: read failed {}: {}", f.getName(), t.toString());
+    /** Preserve all frames of animated uploads and re-encode still images. */
+    public static Prep prepare(File file) {
+        return read(file, true);
+    }
+
+    private static Prep read(File file, boolean keepAnimation) {
+        if (file == null || !file.isFile()) return new Prep.Ok(null, false);
+        try (var input = new FileImageInputStream(file)) {
+            var readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) throw new IOException("unsupported image format");
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(input, false, false);
+                var probe = keepAnimation ? AnimatedImageLoader.probeReader(reader) : null;
+                if (probe != null) {
+                    long length = input.length();
+                    if (length <= 0) throw new IOException("cannot determine animation length");
+                    var over = AnimatedImageLoader.checkBudget(probe, length);
+                    if (over != null) return new Prep.Rejected(over);
+                    input.seek(0);
+                    byte[] raw = new byte[Math.toIntExact(length)];
+                    input.readFully(raw);
+                    if (input.read() != -1) throw new IOException("image changed during upload");
+                    return new Prep.Ok(new PreparedImage(raw, sanitizeAnimated(file.getName(), probe.format()),
+                        AnimatedImageLoader.mimeType(probe.format())), true);
+                }
+                // Limit the intermediate raster before scaling to the exact output dimensions.
+                int edge = Math.max(reader.getWidth(0), reader.getHeight(0));
+                int step = Math.max(1, edge / MAX_EDGE);
+                var params = reader.getDefaultReadParam();
+                params.setSourceSubsampling(step, step, 0, 0);
+                return new Prep.Ok(encode(reader.read(0, params), file.getName()), false);
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException | RuntimeException failure) {
+            LOGGER.info("[e33chat] upload: read failed {}: {}", file.getName(), failure.toString());
             return new Prep.Ok(null, false);
         }
-        AnimatedImageLoader.Probe probe = AnimatedImageLoader.probe(raw);
-        if (probe != null) {
-            var over = AnimatedImageLoader.checkBudget(probe, raw.length);
-            if (over != null) return new Prep.Rejected(over);
-            return new Prep.Ok(new PreparedImage(raw, sanitizeAnimated(f.getName(), probe.format()),
-                AnimatedImageLoader.mimeType(probe.format())), true);
-        }
-        return new Prep.Ok(fromFile(f), false);
     }
 
     /** Reads an image from the system clipboard (AWT). Null if none/error. */

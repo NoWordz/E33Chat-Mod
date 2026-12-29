@@ -2,6 +2,7 @@
 uniform vec4 u_Rect;
 uniform float u_Radius;
 uniform float u_Edge;
+uniform vec4 u_Shell;
 uniform float u_Circular;
 uniform vec4 ColorModulator;
 in vec2 guiPos;
@@ -74,7 +75,11 @@ void main() {
             float bottom = smoothstep(-0.5*px,0.5*px,box(p+shift));
             c.rgb = mix(c.rgb,vec3(1),0.035*top)*(1.0-0.09*bottom);
         }
-        c.a *= coverage;
+        // Composite both sides of the same boundary before blending with the world.
+        float inside = coverage * c.a;
+        float outside = (1.0 - coverage) * u_Shell.a;
+        c.a = inside + outside;
+        if (outside > 0.0) c.rgb = (inside * c.rgb + outside * u_Shell.rgb) / c.a;
     }
     if (c.a < 0.002) discard;
     fragColor = c;

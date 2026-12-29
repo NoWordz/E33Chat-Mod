@@ -106,34 +106,38 @@ public final class AnimatedImageLoader {
             ImageReader reader = readers.next();
             try {
                 reader.setInput(input, false, false);
-                int count = reader.getNumImages(true);
-                if (count < 2) return null;
-                int w = reader.getWidth(0);
-                int h = reader.getHeight(0);
-                // A GIF's logical screen can be larger than the first frame's
-                // own bounds; the canvas is what actually gets rendered.
-                if ("gif".equalsIgnoreCase(reader.getFormatName())) {
-                    IIOMetadata stream = reader.getStreamMetadata();
-                    if (stream != null) {
-                        try {
-                            var root = stream.getAsTree("javax_imageio_gif_stream_1.0");
-                            if (root instanceof IIOMetadataNode node) {
-                                var d = node.getElementsByTagName("LogicalScreenDescriptor");
-                                if (d.getLength() > 0 && d.item(0) instanceof IIOMetadataNode n) {
-                                    w = Math.max(w, parseInt(n.getAttribute("logicalScreenWidth"), w));
-                                    h = Math.max(h, parseInt(n.getAttribute("logicalScreenHeight"), h));
-                                }
-                            }
-                        } catch (Throwable ignored) {}
-                    }
-                }
-                return new Probe(count, w, h, reader.getFormatName().toLowerCase(java.util.Locale.ROOT));
+                return probeReader(reader);
             } finally {
                 reader.dispose();
             }
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    static Probe probeReader(ImageReader reader) throws java.io.IOException {
+        int count = reader.getNumImages(true);
+        if (count < 2) return null;
+        int w = reader.getWidth(0);
+        int h = reader.getHeight(0);
+        // A GIF's logical screen can be larger than the first frame's
+        // own bounds; the canvas is what actually gets rendered.
+        if ("gif".equalsIgnoreCase(reader.getFormatName())) {
+            IIOMetadata stream = reader.getStreamMetadata();
+            if (stream != null) {
+                try {
+                    var root = stream.getAsTree("javax_imageio_gif_stream_1.0");
+                    if (root instanceof IIOMetadataNode node) {
+                        var d = node.getElementsByTagName("LogicalScreenDescriptor");
+                        if (d.getLength() > 0 && d.item(0) instanceof IIOMetadataNode n) {
+                            w = Math.max(w, parseInt(n.getAttribute("logicalScreenWidth"), w));
+                            h = Math.max(h, parseInt(n.getAttribute("logicalScreenHeight"), h));
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+        return new Probe(count, w, h, reader.getFormatName().toLowerCase(java.util.Locale.ROOT));
     }
 
     /**
@@ -195,6 +199,25 @@ public final class AnimatedImageLoader {
     }
 
     /** Extension-gated entry; null when the URL gives no animation hint. */
+    public static void retryFailed(String url) {
+        synchronized (CACHE) {
+            Entry entry = CACHE.get(url);
+            if (entry != null && entry.failed()) CACHE.remove(url);
+        }
+    }
+
+    /** CACHE uses access order. Calling get here would promote invisible rows. */
+    public static Entry peek(String url, String nameHint) {
+        if (!looksAnimated(url, nameHint)
+                && (!url.startsWith("e33chat://media/") || definitivelyStill(url, nameHint))) return null;
+        synchronized (CACHE) {
+            for (Entry entry : CACHE.values()) {
+                if (url.equals(entry.url)) return entry;
+            }
+        }
+        return null;
+    }
+
     public static Entry getOrLoad(String url, String nameHint) {
         if (url == null || url.isBlank() || !looksAnimated(url, nameHint)) return null;
         return cachedOrStart(url);
@@ -317,7 +340,7 @@ public final class AnimatedImageLoader {
                     HttpResponse<byte[]> response = ImageLoader.client().send(
                         HttpRequest.newBuilder(requestUri)
                             .timeout(Duration.ofSeconds(30)).build(),
-                        HttpResponse.BodyHandlers.ofByteArray());
+                        info -> new BoundedImageBodySubscriber(MAX_BYTES));
                     bytes = response.statusCode() >= 200 && response.statusCode() < 300
                         ? response.body() : null;
                     if (bytes == null) {
@@ -354,7 +377,7 @@ public final class AnimatedImageLoader {
                     Identifier[] ids = new Identifier[decoded.frames().size()];
                     for (int i = 0; i < decoded.frames().size(); i++) {
                         Identifier id = Identifier.of("e33chat",
-                        "anim/" + Integer.toHexString(entry.url.hashCode()) + "_" + i);
+                        "anim/" + java.util.UUID.nameUUIDFromBytes(entry.url.getBytes(java.nio.charset.StandardCharsets.UTF_8)) + "_" + i);
                         MinecraftClient.getInstance().getTextureManager().registerTexture(
                             id, new NativeImageBackedTexture(decoded.frames().get(i)));
                         ids[i] = id;
@@ -409,11 +432,13 @@ public final class AnimatedImageLoader {
                 ArrayList<NativeImage> frames = new ArrayList<>();
                 int[] delays = new int[count];
                 int width = 0, height = 0;
+                long remaining = MAX_PIXELS_PER_IMAGE;
                 try {
                     for (int i = 0; i < count; i++) {
+                        if (!ImageBounds.fits(reader.getWidth(i), reader.getHeight(i), MAX_DIMENSION, remaining)) break;
                         var frame = reader.read(i);
-                        if (frame == null || frame.getWidth() <= 0 || frame.getHeight() <= 0
-                            || frame.getWidth() > MAX_DIMENSION || frame.getHeight() > MAX_DIMENSION) break;
+                        if (frame == null || !ImageBounds.fits(frame.getWidth(), frame.getHeight(), MAX_DIMENSION, remaining)) break;
+                        remaining -= (long) frame.getWidth() * frame.getHeight();
                         width = frame.getWidth();
                         height = frame.getHeight();
                         frames.add(RasterImageDecoder.fromBufferedImage(frame));
@@ -491,6 +516,7 @@ public final class AnimatedImageLoader {
                 }
                 IIOMetadata metadata = reader.getImageMetadata(i);
                 FrameInfo info = frameInfo(reader, metadata, i);
+                if (!ImageBounds.fits(reader.getWidth(i), reader.getHeight(i), MAX_DIMENSION, MAX_PIXELS_PER_IMAGE)) break;
                 BufferedImage frame = reader.read(i);
                 if (frame == null) break;
                 BufferedImage before = info.disposal() == 3 ? copy(canvas) : null;

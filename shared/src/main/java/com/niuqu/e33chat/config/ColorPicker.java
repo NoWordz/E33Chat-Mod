@@ -58,6 +58,19 @@ final class ColorPicker {
     int markerX(Bounds b) { return b.left()+Math.round(saturation*(b.fieldEnd()-b.left()-1)); }
     int markerY(Bounds b) { return b.top()+Math.round((1-brightness)*(b.bottom()-b.top()-1)); }
     int hueY(Bounds b) { return b.top()+Math.round(hue*(b.bottom()-b.top()-1)); }
+    static String controlAt(Bounds b, double x, double y) {
+        if (x < b.left() || x >= b.right()) return null;
+        if (y >= b.buttonY() && y < b.buttonY()+19) {
+            if (x < b.split()-2) return "picker.action.0";
+            if (x >= b.split()+2) return "picker.action.1";
+        }
+        if (y >= b.chipY() && y < b.chipY()+14) {
+            for (int i=0; i<PRESETS.length; i++)
+                if (x >= b.chipX(i) && x < b.chipX(i+1)-2) return "picker.chip." + i;
+        }
+        return null;
+    }
+
     Result click(Bounds b, double x, double y) {
         release();
         if (!b.inside(x,y)) return Result.CANCEL;
