@@ -1,0 +1,23 @@
+{
+  "id": 1,
+  "zh_cn": [
+    "历经3个月的沉寂，E33Chat作者终于想起了这个mod，并在v3.0.0重构了它。这次是预览版，后续会持续优化界面、交互和性能。相较 2.4.17，主要变化如下。",
+    "• 使用 GLSL 重绘聊天界面，调整气泡、输入框和引用条。",
+    "• 聊天文字改用系统字体。",
+    "• 新增主题预设，优化壁纸和配色。",
+    "• 会话和联系人显示时间与消息预览，可从联系人页直接私聊。",
+    "• 从加号菜单发送图片，聊天内采用紧凑预览。",
+    "• 后台加载长历史，降低动画图片的内存占用。",
+    "• 修复私聊回显、重复消息和引用归属问题。"
+  ],
+  "en_us": [
+    "After three months of silence, the author of E33Chat finally remembered this mod and rebuilt it for v3.0.0. This is a preview. We’ll keep refining the interface, interactions and performance. Here’s what changed since 2.4.17.",
+    "• Redesigned chat bubbles, input and quotes with GLSL rendering.",
+    "• Chat now uses system fonts.",
+    "• Added theme presets and refined wallpapers and colors.",
+    "• See timestamps and previews in conversations and contacts. Start a private chat from Contacts.",
+    "• Send images from the plus menu and see compact previews in chat.",
+    "• Load long histories in the background and reduce memory use for animated images.",
+    "• Fixed private message echoes, duplicate messages and quote attribution."
+  ]
+}
