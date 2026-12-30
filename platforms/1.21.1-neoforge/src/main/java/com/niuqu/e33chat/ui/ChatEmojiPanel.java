@@ -143,7 +143,7 @@ public class ChatEmojiPanel {
             int left = px + t * pw / 3, right = px + (t + 1) * pw / 3;
             boolean hot = mouseX >= left && mouseX < right && mouseY >= py && mouseY < py + TAB_H;
             float level = feedback.level(-1-t, UiFeedback.Family.ACTION, hot, false);
-            RoundRectRenderer.inset(g, left+UiTokens.TIGHT, py+UiTokens.TIGHT, right-UiTokens.TIGHT, py+TAB_H-UiTokens.TIGHT, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, UiTokens.TIGHT),
+            RoundRectRenderer.inset(g, left+UiTokens.TIGHT, py+UiTokens.TIGHT, right-UiTokens.TIGHT, py+TAB_H-UiTokens.TIGHT, UiFeedback.Family.ACTION.radius,
                     c.popupItem(tab == t, level, alpha));
             int limit = right - left - UiTokens.MD;
             String label = tabLabels[t];
@@ -189,7 +189,7 @@ public class ChatEmojiPanel {
         for (int i = 0; i < n; i++) {
             int col = i % cols;
             int row = i / cols;
-            int ex = px + UiTokens.edge(pw, cols * EMOTE_SLOT) + col * EMOTE_SLOT;
+            int ex = px + UiTokens.SM + col * EMOTE_SLOT;
             int ey = sy + row * EMOTE_SLOT;
             if (ey + EMOTE_SLOT <= cy || ey >= cy + ch) continue;
             boolean hover = mouseX >= ex && mouseX < ex + EMOTE_SLOT
@@ -271,7 +271,7 @@ public class ChatEmojiPanel {
         for (int i = 0; i < KAO.length; i++) {
             int col = i % kCols;
             int row = i / kCols;
-            int ex = px + UiTokens.edge(pw, kCols * kColW) + col * kColW;
+            int ex = px + UiTokens.SM + col * kColW;
             int ey = sy + row * KAO_ITEM_H;
             if (ey + KAO_ITEM_H <= cy || ey >= cy + ch) continue;
             float level = feedback.level(i * 3 + tab, UiFeedback.Family.TOOL,
@@ -279,8 +279,8 @@ public class ChatEmojiPanel {
                             && mouseY >= cy + UiTokens.XS && mouseY < cy + ch - UiTokens.XS, false);
             RoundRectRenderer.inset(g, ex, ey, ex+kColW-UiTokens.HAIRLINE, ey+KAO_ITEM_H-UiTokens.HAIRLINE, UiFeedback.Family.TOOL.radius,
                     c.emphasis(c.popupHover(), level, alpha));
-            UiLabel.centered(g, KAO[i], ex+kColW/2, ey+KAO_ITEM_H/2, kColW-UiTokens.XS,
-                    ChatBubbleTheme.alphaBlend(c.textPrimary(), a255));
+            UiLabel.draw(g, KAO[i], com.niuqu.e33chat.render.DesktopLabels.Style.LABEL, ex+UiTokens.SM, ey+KAO_ITEM_H/2, kColW-2*UiTokens.SM,
+                    ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
         }
         g.disableScissor();
     }
@@ -325,7 +325,7 @@ public class ChatEmojiPanel {
         if (isKaomoji) {
             int cols = kaomojiCols(pw);
             int cw = (pw - UiTokens.LG) / cols;
-            int col = gridColumn(mx, px + UiTokens.edge(pw, cols * cw) - UiTokens.SM, cw, cols);
+            int col = gridColumn(mx, px, cw, cols);
             if (col < 0) return null;
             int row = (my - cy - UiTokens.XS + pane.offset()) / KAO_ITEM_H;
             int idx = row * cols + col;
@@ -336,14 +336,14 @@ public class ChatEmojiPanel {
         } else if (isCustom) {
             int cols = Math.max(1, (pw - UiTokens.LG) / EMOTE_SLOT);
             java.util.List<java.io.File> emotes = EmoteStore.list();
-            int col = gridColumn(mx, px + UiTokens.edge(pw, cols * EMOTE_SLOT) - UiTokens.SM, EMOTE_SLOT, cols);
+            int col = gridColumn(mx, px, EMOTE_SLOT, cols);
             if (col < 0) return null;
             int row = (my - cy - UiTokens.XS + pane.offset()) / EMOTE_SLOT;
             int idx = row * cols + col;
             if (idx < 0) return null;
             if (idx < emotes.size()) {
                 java.io.File f = emotes.get(idx);
-                int ex = px + UiTokens.edge(pw, cols * EMOTE_SLOT) + col * EMOTE_SLOT;
+                int ex = px + UiTokens.SM + col * EMOTE_SLOT;
                 int ey = cy + UiTokens.XS - pane.offset() + row * EMOTE_SLOT;
                 if (overDelete(mx, my, ex, ey))
                     return "@EMOTE_DEL:" + f.getAbsolutePath();

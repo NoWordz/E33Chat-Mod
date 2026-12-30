@@ -869,6 +869,9 @@ class ChatMessageStoreTest {
             addRawMessage(1000L);
             addRawMessage(2000L);
             ChatMessageStore.markWhisperUnread("Bob");
+            int firstUnread = ChatMessageStore.unreadWhispers("Bob");
+            ChatMessageStore.markWhisperUnread("Bob");
+            assertEquals(firstUnread + 1, ChatMessageStore.unreadWhispers("Bob"));
             var unreadField = ChatMessageStore.class.getDeclaredField("unreadCount");
             unreadField.setAccessible(true);
             unreadField.setInt(null, 3);
@@ -1157,5 +1160,139 @@ class ChatMessageStoreTest {
         // A second packet that duplicates the first must not erase what is on screen.
         ChatMessageStore.addHistoryMessages(List.of(backlog("Alex", "世界", now + 1)));
         assertEquals(1, keys.size(), "a fully deduped second packet leaves the budget alone");
+    }
+
+    @Test void nextQuoteBelongsToSecondIdenticalMessage() throws Exception {
+        clearFixture();
+        var id = java.util.UUID.randomUUID();
+        var line = net.minecraft.network.chat.Component.literal("same");
+        var name = net.minecraft.network.chat.Component.literal("Bob");
+        ChatMessageStore.addMessage(line, id, name, false, "Bob", false, null, false);
+        ChatMessageStore.applyChatMeta(id, "Bob", "next:world:same", "Alice", "second", List.of());
+        assertNull(ChatMessageStore.getMessageAt(0).replyContent());
+        ChatMessageStore.addMessage(line, id, name, false, "Bob", false, null, false);
+        assertEquals(2, ChatMessageStore.getMessageAt(0).duplicateCount());
+        assertEquals("second", ChatMessageStore.getMessageAt(0).replyContent());
+    }
+
+    @Test void longHistoryKeepsLiveTailAndCannotResurrectAfterClear(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) throws Exception {
+        clearFixture();
+        com.niuqu.e33chat.store.HistoryStore.gameDirSupplier = root::toFile;
+        try {
+            String key = "MP:long";
+            setCurrentWorldKey(key);
+            addRawMessage(1L);
+            var file = com.niuqu.e33chat.store.HistoryStore.getHistoryFile(key).toPath();
+            java.nio.file.Files.createDirectories(file.getParent());
+            String line = com.niuqu.e33chat.store.HistoryStore.toLine(ChatMessageStore.getMessageAt(0));
+            java.nio.file.Files.writeString(file, (line + "\n").repeat(10000));
+            clearFixture();
+            setCurrentWorldKey(key);
+            var load = ChatMessageStore.class.getDeclaredMethod("loadMessages", String.class);
+            load.setAccessible(true);
+            long start = System.nanoTime();
+            load.invoke(null, key);
+            long scheduled = System.nanoTime();
+            addRawMessage(2L);
+            assertEquals(1, ChatMessageStore.getMessages().size());
+            awaitHistory();
+            System.out.println("history10000 scheduleUs=" + (scheduled-start)/1000 + " fullMs=" + (System.nanoTime()-start)/1000000);
+            assertEquals(10000, ChatMessageStore.getMessages().size());
+            assertEquals(2L, ChatMessageStore.getMessageAt(9999).time());
+            load.invoke(null, key);
+            ChatMessageStore.clearCurrentWorldHistory();
+            var field = ChatMessageStore.class.getDeclaredField("SAVE_EXECUTOR");
+            field.setAccessible(true);
+            ((java.util.concurrent.ExecutorService) field.get(null)).submit(() -> {}).get(30, java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue(ChatMessageStore.getMessages().isEmpty());
+            assertFalse(java.nio.file.Files.exists(file));
+        } finally {
+            com.niuqu.e33chat.store.HistoryStore.gameDirSupplier = null;
+        }
+    }
+
+    private static void awaitHistory() throws Exception {
+        var field = ChatMessageStore.class.getDeclaredField("loading");
+        field.setAccessible(true);
+        ((java.util.concurrent.CompletableFuture<?>) field.get(null)).get(15, java.util.concurrent.TimeUnit.SECONDS);
+        var finish = ChatMessageStore.class.getDeclaredMethod("finishHistoryLoad");
+        finish.setAccessible(true);
+        finish.invoke(null);
+    }
+
+    @Test void clearingAnotherWorldDoesNotCancelPendingSave() throws Exception {
+        clearFixture();
+        var root = java.nio.file.Files.createTempDirectory("e33chat-ordered").toFile();
+        com.niuqu.e33chat.store.HistoryStore.gameDirSupplier = () -> root;
+        var field = ChatMessageStore.class.getDeclaredField("SAVE_EXECUTOR");
+        field.setAccessible(true);
+        var executor = (java.util.concurrent.ExecutorService) field.get(null);
+        var gate = new java.util.concurrent.CompletableFuture<Void>();
+        executor.execute(gate::join);
+        try {
+            addRawMessage(123L);
+            var who = net.minecraft.network.chat.Component.literal("Steve");
+            ChatMessageStore.addMessage(net.minecraft.network.chat.Component.literal("/login example"), java.util.UUID.randomUUID(), who, false, "Steve", false, null, false);
+            assertEquals(2, ChatMessageStore.getMessages().size());
+            setCurrentWorldKey("MP:first");
+            var last = ChatMessageStore.class.getDeclaredField("lastAutoSave");
+            last.setAccessible(true);
+            last.setLong(null, 0L);
+            var auto = ChatMessageStore.class.getDeclaredMethod("maybeAutoSave", java.util.function.BooleanSupplier.class);
+            auto.setAccessible(true);
+            auto.invoke(null, (java.util.function.BooleanSupplier) () -> false);
+            assertEquals(0L, last.getLong(null));
+            var save = ChatMessageStore.class.getDeclaredMethod("saveMessages", String.class);
+            save.setAccessible(true);
+            save.invoke(null, "MP:first");
+            setCurrentWorldKey("MP:second");
+            ChatMessageStore.clearCurrentWorldHistory();
+            var load = ChatMessageStore.class.getDeclaredMethod("loadMessages", String.class);
+            load.setAccessible(true);
+            load.invoke(null, "MP:first");
+            assertTrue(ChatMessageStore.getMessages().isEmpty());
+            gate.complete(null);
+            awaitHistory();
+            assertEquals(1, ChatMessageStore.getMessages().size());
+            assertEquals("hello 123", ChatMessageStore.getMessageAt(0).content().getString());
+            gate.complete(null);
+            executor.submit(() -> {}).get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue(com.niuqu.e33chat.store.HistoryStore.getHistoryFile("MP:first").isFile());
+        } finally {
+            gate.complete(null);
+            com.niuqu.e33chat.store.HistoryStore.gameDirSupplier = null;
+        }
+    }
+
+    @Test void quoteStaysWithSenderAndChannel() throws Exception {
+        clearFixture();
+        var id = java.util.UUID.randomUUID();
+        var line = net.minecraft.network.chat.Component.literal("same");
+        ChatMessageStore.applyChatMeta(id, "Bob", "dm:same", "Alice", "private", List.of());
+        ChatMessageStore.addMessage(line, java.util.UUID.randomUUID(), net.minecraft.network.chat.Component.literal("Max"), false, "Max", true, "Max", false);
+        ChatMessageStore.addMessage(line, id, net.minecraft.network.chat.Component.literal("Bob"), false, "Bob", false, null, false);
+        ChatMessageStore.addMessage(line, id, net.minecraft.network.chat.Component.literal("Bob"), false, "Bob", true, "Bob", false);
+        assertNull(ChatMessageStore.getMessageAt(0).replyContent());
+        assertNull(ChatMessageStore.getMessageAt(1).replyContent());
+        assertEquals("private", ChatMessageStore.getMessageAt(2).replyContent());
+        ChatMessageStore.applyChatMeta(id, "Bob", "world:same", "Alice", "public", List.of());
+        assertEquals("public", ChatMessageStore.getMessageAt(1).replyContent());
+    }
+
+    @Test void privateLineDoesNotConsumePublicHistory() throws Exception {
+        clearFixture();
+        ChatMessageStore.addMessage(net.minecraft.network.chat.Component.literal("same"), java.util.UUID.randomUUID(), net.minecraft.network.chat.Component.literal("Bob"), false, "Bob", true, "Bob", false);
+        ChatMessageStore.addHistoryMessages(List.of(backlog("Bob", "same", System.currentTimeMillis())));
+        assertEquals(2, countOf("same"));
+    }
+
+    @Test void echoesRequireSameBodyAndPartnerEvenOutOfOrder() {
+        EchoTracker.trackWhisper("B", "one");
+        EchoTracker.trackWhisper("C", "two");
+        assertFalse(EchoTracker.matchWhisper("B", "two").matched());
+        assertFalse(EchoTracker.matchWhisper("B", "edited").matched());
+        assertTrue(EchoTracker.matchWhisper("C", "two").matched());
+        assertTrue(EchoTracker.matchWhisper("B", "one").matched());
+        assertFalse(EchoTracker.matchWhisper("B", "one").matched());
     }
 }

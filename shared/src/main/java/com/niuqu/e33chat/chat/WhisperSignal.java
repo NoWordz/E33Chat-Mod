@@ -30,4 +30,32 @@ public final class WhisperSignal {
         }
         return false;
     }
+
+    private static final Pattern OUT = Pattern.compile(
+        "(?i)^(?:you\\s+whisper(?:ed)?\\s+to|(?:pm|msg|tell|message)\\s+to|你悄悄地?对|你对)\\s*(.+?)(?:悄悄地?说|说)?\\s*[:：]\\s?(.*)$");
+
+    public record Outgoing(String target, String body) {}
+
+    public static Outgoing outgoing(String text) {
+        var match = OUT.matcher(text);
+        return match.matches() ? new Outgoing(match.group(1), match.group(2)) : null;
+    }
+
+    /** Separate the localized verb from names without splitting Chinese player names. */
+    public static String senderZone(String header) {
+        return header.strip().replaceFirst("(?i)(?:悄悄地?对你说|对你悄悄地?说|对你说|\\s+whispers(?: to you)?|\\s*-> (?:you|你)|\\s*→ (?:you|你))$", "");
+    }
+
+    /** Only an explicit sender in the header can claim a flattened private line. */
+    public static String incomingHeader(String text) {
+        int end = 0;
+        while (end < text.length() && text.charAt(end) != ':' && text.charAt(end) != '：') end++;
+        if (end == text.length() || end == 0 || text.startsWith("<")) return null;
+        String header = text.substring(0, end).strip().toLowerCase(java.util.Locale.ROOT);
+        if (!MessagePresentation.hasWhisperKeywordBeforeColon(header) || outgoing(text) != null) return null;
+        header = header.replace("→", "->");
+        if (header.contains("->") && !header.endsWith("-> you") && !header.endsWith("-> 你")) return null;
+        if (header.contains("whispers to ") && !header.endsWith("whispers to you")) return null;
+        return text.substring(0, end);
+    }
 }

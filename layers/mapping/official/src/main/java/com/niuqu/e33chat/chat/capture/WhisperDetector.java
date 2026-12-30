@@ -1,6 +1,6 @@
 package com.niuqu.e33chat.chat.capture;
 
-import com.niuqu.e33chat.chat.MessagePresentation;
+import com.niuqu.e33chat.chat.WhisperSignal;
 import com.niuqu.e33chat.store.ChatMessageStore;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
@@ -24,13 +24,16 @@ public final class WhisperDetector {
         var connection = self.connection;
         // G3: 消息嵌 legacy 色码（S§6t§beve）时整条剥 § 再做名字锚点匹配
         String clean = text.replaceAll("§.", "");
+        String header = WhisperSignal.incomingHeader(clean);
+        if (header == null || connection == null) return null;
+        String zone = WhisperSignal.senderZone(header);
         for (var info : connection.getOnlinePlayers()) {
             String profile = info.getProfile().getName();
             for (String cand : ChatClassifier.nameCandidates(info)) {
-                int idx = clean.indexOf(cand);
+                int idx = zone.indexOf(cand);
                 if (idx >= 0 && idx < 30) {
-                    if (MessagePresentation.hasWhisperKeywordBeforeColon(clean)) {
-                        String content = MessagePresentation.extractWhisperContent(clean, cand);
+                    if (com.niuqu.e33chat.store.EchoTracker.containsWholeName(zone, cand)) {
+                        String content = clean.substring(header.length() + 1).stripLeading();
                         UUID senderId = info.getProfile().getId();
                         ChatMessageStore.debugLog(() -> "[e33chat] System(" + logTag + ") | text='" + clean + "' | name=" + cand + " | content='" + content + "'");
                         return new ChatMessageStore.SenderMeta(
@@ -47,12 +50,12 @@ public final class WhisperDetector {
         }
         // cache fallback: try seen (offline) players
         for (var sp : ChatMessageStore.knownNameVariants()) {
-            int idx = clean.indexOf(sp);
+            int idx = zone.indexOf(sp);
             if (idx >= 0 && idx < 30) {
-                if (MessagePresentation.hasWhisperKeywordBeforeColon(clean)) {
+                if (com.niuqu.e33chat.store.EchoTracker.containsWholeName(zone, sp)) {
                     UUID su = ChatMessageStore.findSeenUuid(sp);
                     if (su != null) {
-                        String content = MessagePresentation.extractWhisperContent(clean, sp);
+                        String content = clean.substring(header.length() + 1).stripLeading();
                         ChatMessageStore.debugLog(() -> "[e33chat] System(" + logTag + "/cache) | text='" + clean + "' | name=" + sp + " | content='" + content + "'");
                         return new ChatMessageStore.SenderMeta(
                             su,

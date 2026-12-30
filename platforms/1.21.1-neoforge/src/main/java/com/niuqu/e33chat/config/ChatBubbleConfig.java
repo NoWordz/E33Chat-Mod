@@ -86,8 +86,7 @@ public class ChatBubbleConfig {
     public static final ModConfigSpec.EnumValue<AnimationStyle> POPUP_ANIM_STYLE;
     public static final ModConfigSpec.EnumValue<AnimationStyle> MESSAGE_ANIM_STYLE;
     public static GlassMode.Layers layers() {
-        return GlassMode.Layers.percent(PANEL_OPACITY.get(), CHROME_OPACITY.get(), POPUP_OPACITY.get(),
-                CONTROL_OPACITY.get(), RAIL_OPACITY.get());
+        return GlassMode.chat(PANEL_OPACITY.get());
     }
 
     public static boolean migrateLayers() {
@@ -158,9 +157,9 @@ public class ChatBubbleConfig {
             .translation("e33chat.config.debug_log")
             .define("debug_log", false);
 
-        UI_SCALE = builder.translation("e33chat.config.ui_scale").defineInRange("ui_scale", UiViewport.DEFAULT_PERCENT, 75, 200);
-        SIDEBAR_WIDTH = builder.defineInRange("sidebar_width", 112, 88, Integer.MAX_VALUE);
-        UI_RADIUS = builder.translation("e33chat.config.ui_radius").defineInRange("ui_radius", 10, 0, 30);
+        UI_SCALE = builder.translation("e33chat.config.ui_scale").defineInRange("ui_scale", UiViewport.DEFAULT_PERCENT, 75, 250);
+        SIDEBAR_WIDTH = builder.defineInRange("sidebar_width", 170, 88, Integer.MAX_VALUE);
+        UI_RADIUS = builder.translation("e33chat.config.ui_radius").defineInRange("ui_radius", 30, 0, 30);
         PANEL_WIDTH = builder
             .comment("Chat panel width in physical screen pixels (400-1600, independent of GUI scale and aspect ratio)")
             .translation("e33chat.config.panel_width")
@@ -177,13 +176,13 @@ public class ChatBubbleConfig {
             .translation("e33chat.config.blur_enabled")
             .define("blur_enabled", true);
 
-        GLASS_MODE = builder.translation("e33chat.config.glass").defineEnum("glass_mode", GlassMode.DEFAULT);
+        GLASS_MODE = builder.defineEnum("glass_mode", GlassMode.DEFAULT);
         // -1 identifies a missing value in pre-layer configs until the loading event.
-        CHROME_OPACITY = builder.translation("e33chat.config.chrome_opacity").defineInRange("chrome_opacity", -1, -1, 100);
-        POPUP_OPACITY = builder.translation("e33chat.config.popup_opacity").defineInRange("popup_opacity", -1, -1, 100);
-        CONTROL_OPACITY = builder.translation("e33chat.config.control_opacity").defineInRange("control_opacity", -1, -1, 100);
-        RAIL_OPACITY = builder.translation("e33chat.config.rail_opacity").defineInRange("rail_opacity", -1, -1, 100);
-        CARD_OPACITY = builder.translation("e33chat.config.card_opacity").defineInRange("card_opacity", 90, 70, 100);
+        CHROME_OPACITY = builder.defineInRange("chrome_opacity", -1, -1, 100);
+        POPUP_OPACITY = builder.defineInRange("popup_opacity", -1, -1, 100);
+        CONTROL_OPACITY = builder.defineInRange("control_opacity", -1, -1, 100);
+        RAIL_OPACITY = builder.defineInRange("rail_opacity", -1, -1, 100);
+        CARD_OPACITY = builder.defineInRange("card_opacity", 90, 70, 100);
         BLUR_STRENGTH = builder.translation("e33chat.config.blur_strength").defineInRange("blur_strength", 300, 0, 300);
         PANEL_OPACITY = builder
             .comment("Chat panel background opacity percentage (0-100). 0 = fully transparent, 100 = fully opaque")
@@ -378,7 +377,7 @@ public class ChatBubbleConfig {
         SYSTEM_BANNER_ENABLED = builder
             .comment("Pop a banner for system messages (deaths/joins/broadcasts).")
             .translation("e33chat.config.system_banner_enabled")
-            .define("system_banner_enabled", true);
+            .define("system_banner_enabled", false);
 
         MENTION_BANNER_DURATION = builder
             .comment("How long the notification banner stays visible (seconds, 2-10)")
@@ -456,9 +455,9 @@ public class ChatBubbleConfig {
             .defineEnum("popup_anim_style", AnimationStyle.FADE);
 
         MESSAGE_ANIM_STYLE = builder
-            .comment("New message bubble enter animation style (staggered): SLIDE, FADE, ZOOM or NONE")
+            .comment("New message animation: SLIDE, ZOOM or NONE (legacy FADE uses SLIDE)")
             .translation("e33chat.config.message_anim_style")
-            .defineEnum("message_anim_style", AnimationStyle.FADE);
+            .defineEnum("message_anim_style", AnimationStyle.SLIDE);
 
         builder.pop();
 

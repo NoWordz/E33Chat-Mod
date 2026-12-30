@@ -9,6 +9,40 @@ public record SidebarRows(boolean contacts, boolean world, List<String> names, M
     public static final int STEP = ComposerLayout.ROW + ComposerLayout.ROW_GAP;
     public static final int TOP = ComposerLayout.SEARCH_Y + ComposerLayout.SEARCH_HEIGHT + ComposerLayout.ROW_GAP;
 
+    /** Screen-local. Compare the roster in place, including skin IDs and the ordered DM snapshot. */
+    public static final class Cache {
+        private SidebarRows rows;
+        private Set<String> recent;
+        private String self, query, worldName;
+        private List<String> hidden;
+
+        public <T> SidebarRows resolve(boolean contacts, Collection<T> roster,
+                java.util.function.Function<T, String> name, java.util.function.Function<T, UUID> id,
+                Set<String> recent, String self, List<String> patterns, Predicate<String> filter,
+                String query, String worldName) {
+            if (rows != null && contacts == rows.contacts() && this.recent == recent
+                    && self.equals(this.self) && query.equals(this.query) && worldName.equals(this.worldName)
+                    && Objects.equals(hidden, patterns) && roster.size() == rows.skins().size()) {
+                boolean same = true;
+                for (var player : roster) {
+                    if (!Objects.equals(id.apply(player), rows.skins().get(name.apply(player)))) {
+                        same = false;
+                        break;
+                    }
+                }
+                if (same) return rows;
+            }
+            var online = new HashMap<String, UUID>();
+            for (var player : roster) online.put(name.apply(player), id.apply(player));
+            this.recent = recent;
+            this.self = self;
+            this.query = query;
+            this.worldName = worldName;
+            hidden = patterns == null ? null : new ArrayList<>(patterns);
+            return rows = collect(contacts, online, recent, self, filter, query, worldName);
+        }
+    }
+
     public static SidebarRows collect(boolean contacts, Map<String, UUID> online, Collection<String> recent,
                                       String self, Predicate<String> hidden, String query, String worldName) {
         String filter = query.strip().toLowerCase(Locale.ROOT);

@@ -65,7 +65,7 @@ public class ChatServerListener {
 
         QuotePending quote = takeQuote(player.getUUID());
         if (quote != null && !com.niuqu.e33chat.QuoteRoute.key(null, null, rawText).equals(quote.messageHash())) quote = null;
-        String messageHash = String.valueOf(rawText.hashCode());
+        String messageHash = "next:world:" + rawText;
         String quoteSender = quote != null ? quote.quotedSenderName() : "";
         String quoteContent = quote != null ? quote.quotedContent() : "";
 
@@ -99,7 +99,7 @@ public class ChatServerListener {
         QuotePending quote = takeQuote(sender.getUUID());
         if (quote == null || !com.niuqu.e33chat.QuoteRoute.key(parts[1], null, parts[2]).equals(quote.messageHash())) return;
 
-        String messageHash = String.valueOf(parts[2].hashCode());
+        String messageHash = "next:dm:" + parts[2];
         ChatMetaPacket meta = new ChatMetaPacket(
             sender.getUUID(), sender.getName().getString(), messageHash,
             quote.quotedSenderName(), quote.quotedContent(),
@@ -134,10 +134,16 @@ public class ChatServerListener {
     }
 
     @SubscribeEvent
+    public void onMediaTick(net.minecraftforge.event.TickEvent.ServerTickEvent event) {
+        if (event.phase == net.minecraftforge.event.TickEvent.Phase.END) MediaService.tick();
+    }
+
+    @SubscribeEvent
     public void onServerStopping(net.minecraftforge.event.server.ServerStoppingEvent event) {
         com.niuqu.e33chat.server.DiskMediaStore s = mediaStore;
         if (s != null) s.discardAllUploads();
         mediaStore = null;
+        MediaService.stop();
         com.niuqu.e33chat.server.GroupManager.onServerStopping();
             // Singleplayer world switches reuse this JVM: stale quotes could
         // attach to messages in the next world and the backlog would be
@@ -159,6 +165,7 @@ public class ChatServerListener {
     public void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         com.niuqu.e33chat.server.DiskMediaStore s = mediaStore;
+        MediaService.disconnect(player);
         if (s != null) s.discardUploadsFor(player.getName().getString());
         com.niuqu.e33chat.server.GroupManager.onPlayerLoggedOut(player.getUUID());
     }
@@ -211,7 +218,7 @@ public class ChatServerListener {
 
         try {
             if (!ChatServerConfig.HISTORY_ENABLED.get()) return;
-            List<HistoryPacket.HistoryEntry> snapshot = snapshotHistory();
+            List<HistoryPacket.HistoryEntry> snapshot = snapshotHistory(player.getUUID());
             if (!snapshot.isEmpty()) {
                 NetworkHandler.CHANNEL.send(
                     PacketDistributor.PLAYER.with(() -> player), new HistoryPacket(snapshot));
@@ -243,9 +250,16 @@ public class ChatServerListener {
     }
 
     /** Locked copy-on-write snapshot; the encoder never sees the live deque. */
-    private static List<HistoryPacket.HistoryEntry> snapshotHistory() {
+    public static void forgetGroupHistory(String group) {
         synchronized (HISTORY_LOCK) {
-            return new ArrayList<>(historyBuffer);
+            historyBuffer.removeIf(row -> group.equals(row.group()));
+        }
+    }
+
+    private static List<HistoryPacket.HistoryEntry> snapshotHistory(java.util.UUID recipient) {
+        synchronized (HISTORY_LOCK) {
+            return historyBuffer.stream().filter(row -> row.group() == null || row.group().isEmpty()
+                || com.niuqu.e33chat.server.GroupManager.isMember(row.group(), recipient)).toList();
         }
     }
 

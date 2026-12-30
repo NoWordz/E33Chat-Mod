@@ -15,7 +15,7 @@ class ImagePreviewTest {
     }
 
     @Test void boundsTrackZoomAndClampPan() {
-        var preview = new ImagePreview();
+        var preview = new ImagePreview<BracketCodec.ImageRef>();
         var source = new BracketCodec.ImageRef("e33chat://media/example", "photo.png");
         preview.open(source);
         assertSame(source, preview.source());

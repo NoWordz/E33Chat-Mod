@@ -10,11 +10,20 @@ import java.util.function.*;
 public final class DesktopLabels<T> {
     private static final System.Logger LOG = System.getLogger(DesktopLabels.class.getName());
     public enum Style {
-        EDITOR(8, false), EMOJI(11, false), HEADING(10, true), LABEL(9, false), META(8, false), BODY(8, false), STRONG(8, true), ITALIC(8, false), BOLD_ITALIC(8, true);
+        EDITOR(8, false), EMOJI(11, false), HEADING(10, true), CARD_NAME(9, true), LABEL(9, false), META(8, false), BODY(8, false), STRONG(8, true), ITALIC(8, false), BOLD_ITALIC(8, true);
         final int size; final boolean bold;
+        int weight() { return bold ? 700 : this == EMOJI ? 400 : 500; }
         Style(int size, boolean bold) { this.size = size; this.bold = bold; }
     }
     public record Label<T>(T texture, int width, int height) {}
+    // Java2D maps many desktop families to plain/bold only. Add ink at raster
+    // resolution without moving the advances used for wrapping and selection.
+    static void medium(Graphics2D g, Shape outline, int scale) {
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setStroke(new BasicStroke(.18f * scale, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(outline);
+    }
+
     private record Key(String value, Style style, int limit, int scale, int ink) {}
     private final LinkedHashMap<Key, Label<T>> cache = new LinkedHashMap<>(64, .75f, true);
     // Tiny, independently tinted rich-text runs should not evict whole lines or chrome.
@@ -262,7 +271,7 @@ public final class DesktopLabels<T> {
                     GlyphVector line = font.layoutGlyphVector(context, chars, 0, chars.length, Font.LAYOUT_LEFT_TO_RIGHT);
                     if (line.getNumGlyphs() == chars.length && (line.getLayoutFlags() & GlyphVector.FLAG_HAS_TRANSFORMS) == 0
                             && Math.abs(line.getGlyphPosition(chars.length).getX() - layout.getAdvance()) < .01) {
-                        var run = atlas.layout(line, w, h, baseline, scale);
+                        var run = atlas.layout(line, w, h, baseline, scale, style.weight() == 500);
                         if (run != null) {
                             if (runs.size() >= 512) runs.remove(runs.keySet().iterator().next());
                             runs.put(key, run);
@@ -294,8 +303,25 @@ public final class DesktopLabels<T> {
                     g.scale(factor, factor);
                     g.translate(-bounds.getCenterX(), -bounds.getCenterY());
                     g.fill(shape);
+                } else if (style.weight() == 500 && !composed && simple(text) && font.canDisplayUpTo(text) < 0) {
+                    char[] chars = text.toCharArray();
+                    var line = font.layoutGlyphVector(context, chars, 0, chars.length, Font.LAYOUT_LEFT_TO_RIGHT);
+                    for (int i = 0; i < line.getNumGlyphs(); i++) {
+                        var pos = line.getGlyphPosition(i);
+                        var glyph = font.createGlyphVector(context, new int[]{line.getGlyphCode(i)});
+                        int x = scale + (int)Math.round(pos.getX());
+                        int y = baseline + (int)Math.round(pos.getY());
+                        var bounds = glyph.getGlyphPixelBounds(0, context, 0, 0);
+                        if (bounds.isEmpty()) continue;
+                        bounds.grow(1, 1);
+                        g.drawImage(GlyphAtlas.tile(glyph, bounds, scale), x + bounds.x, y + bounds.y, null);
+                    }
                 } else {
                     layout.draw(g, scale, baseline);
+                    if (style.weight() == 500 && !composed) {
+                        g.translate(scale, baseline);
+                        medium(g, layout.getOutline(null), scale);
+                    }
                 }
             } finally { g.dispose(); }
             if (entries.size() >= (tiny ? 512 : 192)) {

@@ -72,7 +72,7 @@ public class ChatBubbleHudOverlay {
 
     public static UiViewport hudViewport() {
         var w = Minecraft.getInstance().getWindow();
-        return UiViewport.fit(w.getWidth(), w.getHeight(), w.getGuiScale(), ChatBubbleConfig.UI_SCALE.get());
+        return new UiViewport(w.getGuiScaledWidth(), w.getGuiScaledHeight(), w.getGuiScale(), 1f);
     }
 
     public static boolean isMouseOverIcon(double mx, double my) {

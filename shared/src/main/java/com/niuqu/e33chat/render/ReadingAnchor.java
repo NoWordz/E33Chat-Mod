@@ -12,6 +12,13 @@ public final class ReadingAnchor<M> {
         target = message;
     }
 
+    public void measure(MessageLayout<M> layout) {
+        Integer jump = target == null ? null : layout.position(target);
+        Integer top = visible == null ? null : layout.position(visible);
+        if (jump != null) measure(target, jump);
+        if (top != null) measure(visible, top);
+    }
+
     public void measure(M message, int top) {
         if (message == target) jumpOffset = Math.max(0, top - 20);
         if (message == visible) shift = top - previousTop;

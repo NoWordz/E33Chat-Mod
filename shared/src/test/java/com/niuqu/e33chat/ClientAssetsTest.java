@@ -9,6 +9,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClientAssetsTest {
     @TempDir Path game;
 
+    @Test void announcementKeepsWordsAndFeedbackLinksTogether() {
+        assertEquals(java.util.List.of("Found a bug?", "[Send feedback]"),
+                Announcement.wrap("Found a bug? [Send feedback]", 16, String::length));
+        assertEquals(java.util.List.of("More", "options", "soon"),
+                Announcement.wrap("More options soon", 8, String::length));
+        assertEquals(java.util.List.of("中文", "公告"), Announcement.wrap("中文公告", 2, String::length));
+        assertEquals(3, Announcement.LINES.stream().filter(k -> Announcement.link(k) != null).count());
+    }
+
     @Test void receiptOnlyAfterVisibleFiveSeconds() throws Exception {
         Path file = new ClientAssets(game).receipt();
         var notice = new Announcement(file);

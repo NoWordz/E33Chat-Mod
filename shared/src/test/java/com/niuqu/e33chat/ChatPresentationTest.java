@@ -64,8 +64,11 @@ class ChatPresentationTest {
         assertEquals(0, feedback.depression("send"));
         feedback.frame(260, true);
         assertEquals(0, feedback.depression("menu"));
-        assertEquals(40, UiFeedback.message(AnimationStyle.SLIDE, 0, true).offset());
-        assertEquals(-40, UiFeedback.message(AnimationStyle.SLIDE, 0, false).offset());
+        assertEquals(18, UiFeedback.message(AnimationStyle.SLIDE, 0, true).offset());
+        assertEquals(-18, UiFeedback.message(AnimationStyle.SLIDE, 0, false).offset());
+        assertEquals(.75f, UiFeedback.message(AnimationStyle.SLIDE, 110, true).alpha());
+        assertTrue(UiFeedback.message(AnimationStyle.SLIDE, 110, true).offset() < 0);
+        assertEquals(1f, UiFeedback.message(AnimationStyle.SLIDE, 220, true).alpha());
         assertEquals(0, UiFeedback.message(AnimationStyle.FADE, 50, true).offset());
         assertEquals(1f, UiFeedback.message(AnimationStyle.NONE, 0, true).alpha());
     }

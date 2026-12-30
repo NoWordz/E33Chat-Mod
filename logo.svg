@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>E33Chat</title>
+  <path fill="#102030" d="M256 8C450 8 504 62 504 256S450 504 256 504 8 450 8 256 62 8 256 8Z"/>
+  <g transform="translate(40 31) scale(18)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#FFFFFF" stroke="#FFFFFF" d="M7 3H17Q22 3 22 8V13Q22 18 17 18H10L4 22V17Q2 16 2 13V8Q2 3 7 3Z"/>
+    <path fill="none" stroke="#102030" d="M7 9H17M7 13H14"/>
+  </g>
+</svg>

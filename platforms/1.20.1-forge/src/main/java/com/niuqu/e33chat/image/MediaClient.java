@@ -147,12 +147,12 @@ public final class MediaClient {
     public static String upload(byte[] bytes, String contentType) {
         if (!serverEnabled || bytes == null || bytes.length == 0) return null;
         long uploadId = UUID.randomUUID().getMostSignificantBits() & Long.MAX_VALUE;
-        int totalChunks = DiskMediaStore.totalChunksFor(bytes.length);
+        int totalChunks = (bytes.length + MediaUploadPacket.CHUNK_BYTES - 1) / MediaUploadPacket.CHUNK_BYTES;
         CompletableFuture<String> done = new CompletableFuture<>();
         UPLOADS.put(uploadId, done);
         for (int i = 0; i < totalChunks; i++) {
-            int from = i * DiskMediaStore.CHUNK_BYTES;
-            int len = Math.min(DiskMediaStore.CHUNK_BYTES, bytes.length - from);
+            int from = i * MediaUploadPacket.CHUNK_BYTES;
+            int len = Math.min(MediaUploadPacket.CHUNK_BYTES, bytes.length - from);
             byte[] chunk = new byte[len];
             System.arraycopy(bytes, from, chunk, 0, len);
             NetworkHandler.CHANNEL.sendToServer(new MediaUploadPacket(uploadId, i, totalChunks,

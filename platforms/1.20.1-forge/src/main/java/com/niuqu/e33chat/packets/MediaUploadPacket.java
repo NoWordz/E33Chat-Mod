@@ -3,7 +3,6 @@ package com.niuqu.e33chat.packets;
 import com.niuqu.e33chat.config.ChatServerConfig;
 import com.niuqu.e33chat.server.ChatServerListener;
 import com.niuqu.e33chat.network.NetworkHandler;
-import com.niuqu.e33chat.server.DiskMediaStore;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -11,10 +10,13 @@ import java.util.function.Supplier;
 
 /**
  * Client -> server: one chunk of a media upload (2.3.13 server-side media
- * hosting). The upload is split into DiskMediaStore.CHUNK_BYTES chunks so a
+ * hosting). The upload is split into 31 KiB chunks so a
  * large image stays under the protocol packet size limit.
  */
 public class MediaUploadPacket {
+    // 1.20.1 limits serverbound payloads to 32767 bytes including the channel
+    // discriminator, upload metadata, UTF-8 MIME type and array length.
+    public static final int CHUNK_BYTES = 31 * 1024;
     private final long uploadId;
     private final int index;
     private final int totalChunks;
@@ -48,7 +50,7 @@ public class MediaUploadPacket {
     public static MediaUploadPacket decode(FriendlyByteBuf buf) {
         return new MediaUploadPacket(
             buf.readLong(), buf.readInt(), buf.readInt(), buf.readInt(),
-            buf.readUtf(MAX_STRING_LEN), buf.readByteArray(DiskMediaStore.CHUNK_BYTES));
+            buf.readUtf(MAX_STRING_LEN), buf.readByteArray(CHUNK_BYTES));
     }
 
     public void handle(Supplier<NetworkEvent.Context> ctx) {

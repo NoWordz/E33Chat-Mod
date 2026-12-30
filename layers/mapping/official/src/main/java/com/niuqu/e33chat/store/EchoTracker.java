@@ -30,7 +30,7 @@ public final class EchoTracker {
         return newText.equals(lastRepostText) && now - lastRepostTime < REPOST_DEDUP_MS;
     }
 
-    private static final Map<String, PendingMeta> pendingMetas = new HashMap<>();
+    private static final Map<QuoteKey, PendingMeta> pendingMetas = new java.util.LinkedHashMap<>();
 
     private static final ThreadLocal<ChatMessageStore.SenderMeta> PENDING_META = new ThreadLocal<>();
     private static long pendingMetaSetTime;
@@ -56,13 +56,41 @@ public final class EchoTracker {
     private static final List<PendingEcho> pendingEchoes = new ArrayList<>();
     public record EchoMatch(boolean matched, boolean quoted) {}
 
-    private record PendingWhisperEcho(String target, long time) {}
+    private record PendingWhisperEcho(String target, String body, long time, boolean quoted) {}
     private static final Deque<PendingWhisperEcho> pendingWhisperEchoes = new ArrayDeque<>();
     private static long suppressCaptureTime;
     private static boolean suppressQuoted;
 
     public static void markPendingWhisperEcho(String target) {
-        pendingWhisperEchoes.addLast(new PendingWhisperEcho(target, System.currentTimeMillis()));
+        trackWhisper(target, null);
+    }
+
+    public static void trackWhisper(String target, String body) {
+        purgeStaleWhisperEchoes();
+        long now = System.currentTimeMillis();
+        pendingWhisperEchoes.addLast(new PendingWhisperEcho(target, body, now, wasRecentQuoteAt(lastQuoteSendTime, now)));
+        lastQuoteSendTime = 0;
+    }
+
+    public static EchoMatch matchWhisper(String partner, String body) {
+        purgeStaleWhisperEchoes();
+        var it = pendingWhisperEchoes.iterator();
+        while (it.hasNext()) {
+            var item = it.next();
+            if (item.target().equalsIgnoreCase(partner) && body.equals(item.body())) {
+                it.remove();
+                return new EchoMatch(true, item.quoted());
+            }
+        }
+        return new EchoMatch(false, false);
+    }
+
+    public static boolean suppressOutgoing(String partner, String body) {
+        var match = matchWhisper(partner, body);
+        if (!match.matched()) return false;
+        suppressCaptureTime = System.currentTimeMillis();
+        suppressQuoted = match.quoted();
+        return true;
     }
     public static void markSuppressCapture() {
         suppressCaptureTime = System.currentTimeMillis();
@@ -123,7 +151,7 @@ public final class EchoTracker {
     public static EchoMatch consumeEchoBySystemChat(String incomingText) {
         purgeStaleEchoes();
         for (int i = 0; i < pendingEchoes.size(); i++) {
-            if (incomingText.equals(pendingEchoes.get(i).text())) {
+            if (incomingText != null && incomingText.equals(pendingEchoes.get(i).text())) {
                 boolean quoted = pendingEchoes.get(i).quoted();
                 pendingEchoes.remove(i);
                 return new EchoMatch(true, quoted);
@@ -141,7 +169,7 @@ public final class EchoTracker {
         boolean match = senderUUID != null && senderUUID.equals(player.getUUID());
         // Whole-word boundary match for decorated / color-translated servers
         // (substring contains misattributed e.g. SteveAdmin to Steve)
-        if (!match) {
+        if (!match && !known(senderUUID)) {
             String s = senderName.getString();
             match = containsWholeName(s, player.getName().getString());
             if (!match && player.connection != null) {
@@ -153,24 +181,9 @@ public final class EchoTracker {
             }
         }
         if (match) {
-            // The server echoes our own text back, so match by content (most recent
-            // first) to pinpoint WHICH send produced this echo. Blind remove(0) would
-            // grab an older unconsumed echo from a filtered message and mis-tag the
-            // quote flag onto the wrong send.
-            if (incomingText != null) {
-                for (int i = pendingEchoes.size() - 1; i >= 0; i--) {
-                    if (incomingText.equals(pendingEchoes.get(i).text())) {
-                        boolean quoted = pendingEchoes.get(i).quoted();
-                        pendingEchoes.remove(i);
-                        ChatMessageStore.updateLatestOwnSenderName(senderName);
-                        return new EchoMatch(true, quoted);
-                    }
-                }
-            }
-            // Fallback: the server decorated/translated the content — take the oldest.
-            PendingEcho e = pendingEchoes.remove(0);
-            ChatMessageStore.updateLatestOwnSenderName(senderName);
-            return new EchoMatch(true, e.quoted());
+            var echo = consumeEchoBySystemChat(incomingText);
+            if (echo.matched()) ChatMessageStore.updateLatestOwnSenderName(senderName);
+            return echo;
         }
         return new EchoMatch(false, false);
     }
@@ -214,18 +227,58 @@ public final class EchoTracker {
         return wasRecentQuoteAt(lastQuoteSendTime, System.currentTimeMillis());
     }
 
-    record PendingMeta(UUID senderUUID, String quoteSender, String quoteContent,
+    record PendingMeta(UUID senderUUID, String senderName, String quoteSender, String quoteContent,
                        List<String> mentionTargets, long createdAt) {}
 
-    public static PendingMeta removePendingMeta(String messageHash) {
-        return pendingMetas.remove(messageHash);
+    static boolean known(UUID id) {
+        return id != null && (id.getMostSignificantBits() != 0 || id.getLeastSignificantBits() != 0);
     }
 
-    public static void putPendingMeta(String messageHash, UUID senderUUID,
-                                      String quoteSender, String quoteContent,
-                                      List<String> mentionTargets) {
-        pendingMetas.put(messageHash, new PendingMeta(senderUUID, quoteSender, quoteContent,
-            mentionTargets, System.currentTimeMillis()));
+    public static boolean sameIdentity(UUID a, String name, UUID b, String other) {
+        if (known(a) && known(b)) return a.equals(b);
+        return name != null && !name.isBlank() && name.equals(other);
+    }
+
+    public static void discardEchoQuote(String body, UUID id, String name) {
+        takeQuote("world:" + body, null, id, name);
+    }
+
+    static PendingMeta takeQuote(String route, String legacy, UUID id, String name) {
+        if (pendingMetas.isEmpty()) return null;
+        var it = pendingMetas.entrySet().iterator();
+        long cutoff = System.currentTimeMillis() - 10_000;
+        while (it.hasNext()) {
+            var entry = it.next();
+            var meta = entry.getValue();
+            if (meta.createdAt() < cutoff) { it.remove(); continue; }
+            String key = entry.getKey().route();
+            if ((key.equals(route) || key.equals(legacy))
+                    && sameIdentity(meta.senderUUID(), meta.senderName(), id, name)) {
+                it.remove();
+                return meta;
+            }
+        }
+        return null;
+    }
+
+    static void putPendingMeta(String route, UUID id, String name, String sender, String content,
+                               List<String> mentions) {
+        pendingMetas.put(new QuoteKey(route), new PendingMeta(id, name, sender, content, mentions,
+            System.currentTimeMillis()));
+    }
+
+    // Separate entries retain FIFO order even for identical consecutive sends.
+    private record QuoteKey(String route, Object token) {
+        QuoteKey(String route) { this(route, new Object()); }
+    }
+
+    static void resetSession() {
+        PENDING_META.remove();
+        pendingMetas.clear();
+        pendingEchoes.clear();
+        pendingWhisperEchoes.clear();
+        suppressCaptureTime = lastQuoteSendTime = 0;
+        suppressQuoted = false;
     }
 
     public static void prunePendingMetas(long cutoff) {

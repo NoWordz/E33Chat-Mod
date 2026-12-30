@@ -16,9 +16,16 @@ float box(vec2 p) {
     float halfSide = min(u_Rect.z, u_Rect.w);
     float reach = min(1.25*u_Radius, halfSide);
     if (max(inset.x,inset.y) >= reach || u_Radius <= 0.0) return -min(inset.x,inset.y);
-    if (u_Circular > 0.5) {
-        vec2 q = u_Radius-inset;
-        return length(max(q,0.0)) + min(max(q.x,q.y),0.0) - u_Radius;
+    if (abs(u_Circular) > 0.5) {
+        float radius = u_Radius;
+        float mode = abs(u_Circular);
+        if (mode >= 2.0 && p.x * u_Circular > 0.0) {
+            // BubbleLayout.mode: the opposite side always keeps both round corners.
+            if (mode >= 4.0) radius *= fract(mode);
+            else if ((mode == 2.0) == (p.y < 0.0)) radius = 0.0;
+        }
+        vec2 q = radius-inset;
+        return length(max(q,0.0)) + min(max(q.x,q.y),0.0) - radius;
     }
     // x(t) = Bezier(1,.727,.448,.224), y(t) = .224*t^3.
     // x is monotone. Newton's derivative is bounded away from zero throughout [0,1].

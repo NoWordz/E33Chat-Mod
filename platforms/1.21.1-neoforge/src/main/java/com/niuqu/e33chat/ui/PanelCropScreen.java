@@ -24,7 +24,7 @@ public class PanelCropScreen extends EcScreen {
     private static final int BTN_H = 20;
     private int buttonWidth;
 
-    private final Screen parent;
+    private final com.niuqu.e33chat.config.ChatBubbleConfigScreen parent;
 
     private PanelBackground.Crop crop;
     private WallpaperFrame start;
@@ -41,7 +41,7 @@ public class PanelCropScreen extends EcScreen {
     private int btnCancelX, btnConfirmX, btnY;
     private boolean dragging;
 
-    public PanelCropScreen(Screen parent) {
+    public PanelCropScreen(com.niuqu.e33chat.config.ChatBubbleConfigScreen parent) {
         super(Component.translatable("e33chat.crop.title"));
         this.parent = parent;
         this.crop = PanelBackground.parseCrop(ChatBubbleConfig.PANEL_BG_CROP.get());
@@ -133,6 +133,7 @@ public class PanelCropScreen extends EcScreen {
         if (tex != null && dispW > 0) {
             // The whole picture, unscaled by any crop: the point of the editor is
             // to see what is being left out.
+            RoundRectRenderer.rect(g, imgX, imgY, imgX + dispW, imgY + dispH, c.panelBg());
             ColoredTextureRenderer.drawRegion(g, tex, imgX, imgY, dispW, dispH,
                 0f, 0f, PanelBackground.imageWidth(), PanelBackground.imageHeight(),
                 PanelBackground.imageWidth(), PanelBackground.imageHeight(),
@@ -222,8 +223,7 @@ public class PanelCropScreen extends EcScreen {
             return true;
         }
         if ("confirm".equals(target) && PanelBackground.available() && over(mouseX, mouseY, btnConfirmX, btnY, buttonWidth, BTN_H)) {
-            ChatBubbleConfig.PANEL_BG_CROP.set(
-                PanelBackground.formatCrop(crop));
+            parent.editCrop(PanelBackground.formatCrop(crop));
             Minecraft.getInstance().setScreen(parent);
             return true;
         }

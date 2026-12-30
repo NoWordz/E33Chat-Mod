@@ -161,7 +161,7 @@ public class ChatListenerMixin {
                 }
             }
         }
-        if (contentStart >= 0) {
+        if (!isWhisper && contentStart >= 0) {
             String cleanContent = rawStr.substring(contentStart);
             Component displayName = extractDecoratedName(raw, cleanContent, name,
                 Component.literal((rawStr.substring(0, prefixEnd) + name).trim()));
@@ -180,7 +180,7 @@ public class ChatListenerMixin {
         Component playerContent = raw;
         Component senderName = Component.literal(gameProfile.getName());
         if (isWhisper) {
-            playerContent = Component.literal(MessagePresentation.extractWhisperContent(rawStr, gameProfile.getName()));
+            // Signed whispers already carry the body separately from the decoration.
             // The whisper line carries the server-decorated name ("你悄悄地对[称号]X说：")
             // — reuse it so reposts show prefix/team-color like plain chat does. The
             // outgoing echo's name slot holds the TARGET (self is "你"), so fall back
@@ -241,7 +241,7 @@ public class ChatListenerMixin {
         }
 
         // NCR fallback: keyword-based whisper detection for servers that strip chat type
-        if (!isWhisper) {
+        if (!isWhisper && !hasSender) {
             SenderMeta wm = detectWhisperInSystemMessage(msgStr, "disguised");
             if (wm != null) { ChatMessageStore.setPendingMeta(wm); return; }
         }
@@ -249,7 +249,6 @@ public class ChatListenerMixin {
         Component disContent = message;
         Component disSender = hasSender ? bound.name() : Component.translatable("e33chat.sender.system");
         if (isWhisper && hasSender) {
-            disContent = Component.literal(MessagePresentation.extractWhisperContent(msgStr, bound.name().getString()));
             // outgoing disguised echo: bound.name() is the TARGET — use our own
             // display name, matching the signed/system-channel repost paths
             Component fallback = isOutgoing ? ChatMessageStore.ownDisplayName() : disSender;

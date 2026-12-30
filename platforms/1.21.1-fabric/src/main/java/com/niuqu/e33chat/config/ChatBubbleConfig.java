@@ -85,20 +85,20 @@ public record ChatBubbleConfig(
     @SerializedName("rail_opacity") Integer railOpacity
 ) {
     public GlassMode.Layers layers() {
-        return GlassMode.Layers.percent(panelOpacity, chromeOpacity, popupOpacity, controlOpacity, railOpacity);
+        return GlassMode.chat(panelOpacity);
     }
 
     public static ChatBubbleConfig defaults() {
         return new ChatBubbleConfig(
             true, "dark", true, false, 6, 6, true,
             false, true,
-            false, 0, 5, 1000, 112, 10, UiViewport.DEFAULT_PERCENT, false, false, 4,
+            false, 0, 5, 1000, 170, 30, UiViewport.DEFAULT_PERCENT, false, false, 4,
             "#1E90FF", "#4A4A4A", "#FFFFFF", "#FFFFFF",
             false, false, true, false, true, false,
             List.of(), List.of(), List.of(),
-            true, true, 4, true, true, true,
+            true, false, 4, true, true, true,
             true, 80, 80, false, false, false, 4, 0, 0, 3,
-            "slide", "slide", "fade", "fade",
+            "slide", "slide", "fade", "slide",
             true, true,
             null, null, null, null,
             6, 20, false, false, 100, 9,

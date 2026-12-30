@@ -18,7 +18,8 @@ import java.util.function.Function;
 
 public class ChatSettingsMenu {
     private static final int ROW_H = UiFeedback.MENU_ROW;
-    private static final int COUNT = 3;
+    public static final int ACTION_IMAGE = 2;
+    private static final int COUNT = 4;
     /** Row index of the clear-history item. */
     private static final int CLEAR_ROW = COUNT - 1;
     /** handleClick return: clear-history confirmed (second click). */
@@ -45,6 +46,7 @@ public class ChatSettingsMenu {
         return new String[] {
             Text.translatable("e33chat.menu.search").getString(),
             Text.translatable("e33chat.menu.quick_chat").getString(),
+            Text.translatable("e33chat.menu.image").getString(),
             Text.translatable(clearArmed
                 ? "e33chat.menu.clear_confirm" : "e33chat.menu.clear_history").getString()
         };
@@ -82,7 +84,7 @@ public class ChatSettingsMenu {
 
         Identifier[] icons = {
             iconTex.apply("search"), iconTex.apply("quick_chat"),
-            iconTex.apply("trash")
+            iconTex.apply("image"), iconTex.apply("trash")
         };
         String[] labels = labels();
 
@@ -151,7 +153,7 @@ public class ChatSettingsMenu {
             }
             resetClearArmed();
             requestClose();
-            return row; // 0=search, 1=quick_chat
+            return row; // 0=search, 1=quick_chat, 2=image
         }
         return -1;
     }

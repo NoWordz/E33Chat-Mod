@@ -11,7 +11,7 @@ public final class UiFeedback {
             this.radius = radius; enterMs = enter; exitMs = exit;
         }
     }
-    public static final int CHAT_MS = 300, PANEL_MS = 200, SIDEBAR_MS = 320, MESSAGE_MS = 250, STAGGER_MS = 40;
+    public static final int CHAT_MS = 300, PANEL_MS = 200, SIDEBAR_MS = 320, MESSAGE_MS = 220, STAGGER_MS = 40;
     public static final int PRESS_PEAK_MS = 60, PRESS_MS = 160;
     public static final int POPUP_TRAVEL = 12;
     private static float opacity = 1;
@@ -56,12 +56,31 @@ public final class UiFeedback {
 
     private static final MessagePose REST = new MessagePose(1, 0, 1);
 
+    // AtomChat MessageListView: start on first paint, never animate pre-open history.
+    private final long opened = System.currentTimeMillis();
+    private final java.util.IdentityHashMap<Object, Long> firstPaint = new java.util.IdentityHashMap<>();
+    private long lastPrune;
+
+    public MessagePose entrance(Object row, long timestamp, long now, boolean own, boolean system, AnimationStyle style) {
+        if (now - lastPrune >= 1000) {
+            firstPaint.values().removeIf(start -> now - start > 5000);
+            lastPrune = now;
+        }
+        if (style == AnimationStyle.NONE || timestamp < opened || timestamp > now || now - timestamp > 5000) return REST;
+        Long start = firstPaint.get(row);
+        if (start == null) firstPaint.put(row, start = now);
+        return message(system ? AnimationStyle.FADE : style, now - start, own);
+    }
+
     public static MessagePose message(AnimationStyle style, long age, boolean own) {
         if (style == AnimationStyle.NONE || age >= MESSAGE_MS) return REST;
-        float phase = AnimationCurves.styleCurve(style, age / (float) MESSAGE_MS);
-        int offset = style == AnimationStyle.SLIDE ? Math.round((1 - phase) * 40) * (own ? 1 : -1) : 0;
-        float scale = style == AnimationStyle.ZOOM ? .8f + .2f * AnimationCurves.easeOutBack(phase) : 1;
-        return new MessagePose(phase, offset, scale);
+        float t = Math.max(0, age) / (float) MESSAGE_MS;
+        float u = 1f - t;
+        float fade = 1f - u * u;
+        float travel = u * u * (u + 1.6f * (u - 1f));
+        int offset = style == AnimationStyle.SLIDE ? Math.round(travel * 17.5f) * (own ? 1 : -1) : 0;
+        float scale = style == AnimationStyle.ZOOM ? .8f + .2f * AnimationCurves.easeOutBack(t) : 1;
+        return new MessagePose(fade, offset, scale);
     }
 
     public static int edgeDepth(int remaining, int heightPixels, double scale) {

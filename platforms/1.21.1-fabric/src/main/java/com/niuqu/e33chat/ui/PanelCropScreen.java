@@ -2,7 +2,6 @@ package com.niuqu.e33chat.ui;
 
 import com.niuqu.e33chat.render.*;
 
-import com.niuqu.e33chat.render.Appearance;
 import com.niuqu.e33chat.render.ChatBubbleTheme;
 import com.niuqu.e33chat.render.PanelBackground;
 import com.niuqu.e33chat.render.WallpaperFrame;
@@ -42,17 +41,20 @@ public class PanelCropScreen extends EcScreen {
 
     private final String image;
     private final int opacity, brightness;
+    private final ChatBubbleTheme.Colors colors;
     private final int physicalWidth;
     private final boolean fullscreen;
     private final java.util.function.Consumer<String> applyCrop;
 
     public PanelCropScreen(Screen parent, String image, String crop, int physicalWidth,
-                           boolean fullscreen, int opacity, int brightness, java.util.function.Consumer<String> applyCrop) {
+                           boolean fullscreen, int opacity, int brightness, ChatBubbleTheme.Colors colors,
+                           java.util.function.Consumer<String> applyCrop) {
         super(Text.translatable("e33chat.crop.title"));
         this.parent = parent;
         this.image = image;
         this.opacity = opacity;
         this.brightness = brightness;
+        this.colors = colors;
         this.physicalWidth = physicalWidth;
         this.fullscreen = fullscreen;
         this.applyCrop = applyCrop;
@@ -140,14 +142,15 @@ public class PanelCropScreen extends EcScreen {
 
     @Override
     public void renderContent(DrawContext g, int mouseX, int mouseY, float partialTick) {
-        RoundRectRenderer.rect(g, 0, 0, width, height, Appearance.snapshot().configBg() | 0xff000000);
-        ChatBubbleTheme.Colors c = Appearance.snapshot();
+        RoundRectRenderer.rect(g, 0, 0, width, height, colors.configBg() | 0xff000000);
+        ChatBubbleTheme.Colors c = colors;
         RoundRectRenderer.floatingPanel(g, PAD/2, PAD/2, width-PAD, height-PAD, c.popupBg(), 1f);
 
         Identifier tex = PanelBackground.textureId();
         if (tex != null && dispW > 0) {
             // The whole picture, unscaled by any crop: the point of the editor is
             // to see what is being left out.
+            RoundRectRenderer.rect(g, imgX, imgY, imgX + dispW, imgY + dispH, c.panelBg());
             ColoredTextureRenderer.drawRegion(g, tex, imgX, imgY, dispW, dispH,
                 0f, 0f, PanelBackground.imageWidth(), PanelBackground.imageHeight(),
                 PanelBackground.imageWidth(), PanelBackground.imageHeight(),

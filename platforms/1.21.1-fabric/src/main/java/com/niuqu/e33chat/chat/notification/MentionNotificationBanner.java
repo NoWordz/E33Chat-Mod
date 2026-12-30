@@ -2,7 +2,8 @@ package com.niuqu.e33chat.chat.notification;
 
 import com.niuqu.e33chat.render.UiLabel;
 import com.mojang.authlib.GameProfile;
-import com.niuqu.e33chat.render.UiFeedback;
+import com.niuqu.e33chat.render.BannerMotion;
+import com.niuqu.e33chat.render.AnimationStyle;
 import com.niuqu.e33chat.render.Appearance;
 import com.niuqu.e33chat.ChatBubbleClientSetup;
 import com.niuqu.e33chat.store.ChatMessageStore;
@@ -37,7 +38,6 @@ public class MentionNotificationBanner {
     private static final int MAX_TEXT_W = 170;   // fixed content-area width cap for every banner
     private static final int BANNER_H = 36;
     private static final int MAX_MSG_LINES = 2;
-    private static final int SHADOW_OFF = UiTokens.SHADOW_OFFSET_PANEL;
     private static final float COMPACT_SCALE = 0.75f;
     // Mobile-style overlap: each newer banner covers the top half of the banner
     // below it, so older banners peek out from behind like a notification stack.
@@ -61,39 +61,24 @@ public class MentionNotificationBanner {
                         int messageIndex, NotificationType type) {
         MinecraftClient mc = MinecraftClient.getInstance();
 
-        String prefix = switch (type) {
-            case MENTION -> Text.translatable("e33chat.banner.mention").getString();
-            case QUOTE -> Text.translatable("e33chat.banner.quote").getString();
-            case WHISPER -> Text.translatable("e33chat.banner.whisper").getString();
-            case SYSTEM -> Text.translatable("e33chat.banner.system").getString();
+        var prefix = switch (type) {
+            case MENTION -> Text.translatable("e33chat.banner.mention");
+            case QUOTE -> Text.translatable("e33chat.banner.quote");
+            case WHISPER -> Text.translatable("e33chat.banner.whisper");
+            case SYSTEM -> Text.translatable("e33chat.banner.system");
         };
-        Text labeledName = Text.literal(prefix).append(senderName);
+        // Keep the label separate so the sender retains its own style.
+        var labelStyle = net.minecraft.text.Style.EMPTY.withBold(true).withColor(Appearance.snapshot().focusRing() & 0xffffff);
+        Text labeledName = Text.empty().append(prefix.setStyle(labelStyle)).append(senderName);
 
         // System banners carry no sender — plain text, no avatar, flush text start.
         // [系统] 标签与第一行内容同行，内容宽度预算扣掉标签宽，避免同行溢出横幅
         boolean hasAvatar = type != NotificationType.SYSTEM;
         int textOriginX = hasAvatar ? TEXT_X : TEXT_X_PLAIN;
         int maxTextW = Math.min(MAX_TEXT_W, com.niuqu.e33chat.render.ChatBubbleHudOverlay.hudViewport().width() - textOriginX - UiTokens.COMPACT);
-        int dotsW = UiLabel.bodyWidth("...");
-
-        List<OrderedText> nameLines = BodyText.wrap(labeledName, mc.textRenderer, maxTextW);
-        OrderedText nameSeq;
-        if (nameLines.isEmpty()) {
-            nameSeq = OrderedText.EMPTY;
-        } else if (nameLines.size() > 1) {
-            nameSeq = BodyText.quote(labeledName.getString(), mc.textRenderer, maxTextW);
-        } else {
-            nameSeq = nameLines.get(0);
-        }
-
+        var nameSeq = preview(BodyText.wrap(labeledName, mc.textRenderer, maxTextW), maxTextW, 1).get(0);
         int contentMaxW = hasAvatar ? maxTextW : Math.max(40, maxTextW - BodyText.width(nameSeq, mc.textRenderer));
-        List<OrderedText> msgLines = BodyText.wrap(content, mc.textRenderer, contentMaxW);
-        if (msgLines.size() > MAX_MSG_LINES) {
-            // Styled truncation: keeps per-run colors of multi-colored system lines
-            msgLines = BodyText.wrap(truncateStyled(content, contentMaxW * 2 - dotsW, mc.textRenderer, "..."), mc.textRenderer, contentMaxW);
-            if (msgLines.size() > MAX_MSG_LINES)
-                msgLines = msgLines.subList(0, MAX_MSG_LINES);
-        }
+        var msgLines = preview(BodyText.wrap(content, mc.textRenderer, contentMaxW), contentMaxW, MAX_MSG_LINES);
 
         int textW = BodyText.width(nameSeq, mc.textRenderer);
         for (var line : msgLines) textW = Math.max(textW, BodyText.width(line, mc.textRenderer));
@@ -115,7 +100,7 @@ public class MentionNotificationBanner {
     public int pendingCount() { return banners.size() + exiting.size(); }
 
     public void tick() {
-        long now = System.currentTimeMillis();
+        long now = net.minecraft.util.Util.getMeasuringTimeMs();
 
         // Natural expiry: snapshot every current position, remove expired banners,
         // then let the remaining ones push up to fill the gaps.
@@ -125,8 +110,9 @@ public class MentionNotificationBanner {
         }
         if (!expired.isEmpty()) {
             for (ActiveBanner b : banners) {
-                b.fromY = currentY(b, now);
-                b.fromScale = currentScale(b, now);
+                var frame = current(b, now);
+                b.fromY = frame.y();
+                b.fromScale = frame.scale();
             }
             for (ActiveBanner b : expired) {
                 float y = b.fromY;
@@ -140,7 +126,7 @@ public class MentionNotificationBanner {
             }
         }
 
-        if (animationsEnabled()) exiting.removeIf(e -> now - e.startMs >= UiFeedback.PANEL_MS);
+        if (style() != AnimationStyle.NONE) exiting.removeIf(e -> now - e.startMs >= BannerMotion.EXIT_MS);
         else exiting.clear();
 
         if (!banners.isEmpty() || !exiting.isEmpty()) {
@@ -154,22 +140,18 @@ public class MentionNotificationBanner {
         if (banners.isEmpty() && exiting.isEmpty()) return;
 
         MinecraftClient mc = MinecraftClient.getInstance();
-        long now = System.currentTimeMillis();
+        long now = net.minecraft.util.Util.getMeasuringTimeMs();
 
-        if (animationsEnabled()) {
-            for (ExitingBanner e : exiting) {
-                float alpha = UiFeedback.rise(1 - progress(now, e.startMs));
-                renderBanner(g, e.data, screenW, e.y + (1 - alpha) * 24, e.scale, alpha);
-            }
+        for (ExitingBanner e : exiting) {
+            var frame = BannerMotion.exit(style(), now - e.startMs, e.y, e.scale, e.data.bannerH);
+            renderBanner(g, e.data, screenW, frame.y(), frame.scale(), frame.alpha());
         }
 
         // Draw oldest first so newer banners render on top and can overlap them.
         for (int i = banners.size() - 1; i >= 0; i--) {
             ActiveBanner b = banners.get(i);
-            float y = currentY(b, now);
-            float scale = currentScale(b, now);
-            float alpha = currentAlpha(b, now);
-            renderBanner(g, b.data, screenW, y, scale, alpha);
+            var frame = current(b, now);
+            renderBanner(g, b.data, screenW, frame.y(), frame.scale(), frame.alpha());
         }
     }
 
@@ -214,7 +196,7 @@ public class MentionNotificationBanner {
     }
 
     private void addBanner(PendingBanner pb) {
-        long now = System.currentTimeMillis();
+        long now = net.minecraft.util.Util.getMeasuringTimeMs();
         int maxStack = maxStack();
 
         // New messages always win: drop any banners that are already exiting.
@@ -222,8 +204,9 @@ public class MentionNotificationBanner {
 
         // Snapshot current render state before mutating the list.
         for (ActiveBanner b : banners) {
-            b.fromY = currentY(b, now);
-            b.fromScale = currentScale(b, now);
+            var frame = current(b, now);
+            b.fromY = frame.y();
+            b.fromScale = frame.scale();
         }
 
         // Full stack: evict the oldest (bottom) banner.
@@ -269,34 +252,19 @@ public class MentionNotificationBanner {
         return index == 0 ? 1f : COMPACT_SCALE;
     }
 
-    private static boolean animationsEnabled() {
-        return ChatBubbleClientSetup.config().animationEnabled();
+    private static AnimationStyle style() {
+        return AnimationStyle.parse(ChatBubbleClientSetup.config().bannerAnimStyle());
     }
 
-    private static float progress(long now, long start) {
-        return (now - start) / (float) UiFeedback.PANEL_MS;
-    }
-
-    private float currentY(ActiveBanner b, long now) {
-        float target = targetY(banners.indexOf(b), b);
-        if (!animationsEnabled()) return target;
-        if (b.pushStartMs >= 0) {
-            float t = UiFeedback.rise(progress(now, b.pushStartMs));
-            return b.fromY + (target - b.fromY) * t;
-        }
-        return target + (1 - currentAlpha(b, now)) * 24;
-    }
-
-    private float currentScale(ActiveBanner b, long now) {
-        float target = targetScale(banners.indexOf(b));
-        if (!animationsEnabled() || b.pushStartMs < 0) return target;
-        float t = UiFeedback.rise(progress(now, b.pushStartMs));
-        return b.fromScale + (target - b.fromScale) * t;
-    }
-
-    private float currentAlpha(ActiveBanner b, long now) {
-        if (!animationsEnabled() || b.enterStartMs < 0) return 1f;
-        return UiFeedback.rise(progress(now, b.enterStartMs));
+    private BannerMotion.Frame current(ActiveBanner b, long now) {
+        int index = banners.indexOf(b);
+        float y = targetY(index, b);
+        float scale = targetScale(index);
+        if (b.pushStartMs >= 0)
+            return BannerMotion.push(now - b.pushStartMs, b.fromY, b.fromScale, y, scale);
+        if (index == 0 && b.enterStartMs >= 0)
+            return BannerMotion.enter(style(), now - b.enterStartMs, y, b.data.bannerH);
+        return new BannerMotion.Frame(y, scale, 1);
     }
 
     private static void drawLine(DrawContext g, OrderedText line, int x, int y, int color, boolean shadow) {
@@ -331,15 +299,8 @@ public class MentionNotificationBanner {
             g.getMatrices().translate(-(x + bannerW / 2f), -(y + bannerH / 2f), 0);
         }
 
-        int shadowAlpha = (int) (UiTokens.SHADOW_ALPHA_PANEL * bgAlphaMul);
-        int shadowColor = (shadowAlpha << 24);
-        RoundRectRenderer.fill(g, x + SHADOW_OFF, iy + SHADOW_OFF,
-            x + bannerW + SHADOW_OFF, iy + bannerH + SHADOW_OFF, cornerRadius, shadowColor);
-
-        // Background：SDF 圆角（与阴影同 shader，半径配置实时生效；不可被资源包覆盖）
-        int bgAlpha = (int) ((bg >>> 24) * bgAlphaMul);
-        RoundRectRenderer.fill(g, x, iy, x + bannerW, iy + bannerH, cornerRadius,
-            (bgAlpha << 24) | (bg & 0x00FFFFFF));
+        // Banner opacity is independent of menu glass and applies once to the material.
+        RoundRectRenderer.surface(g, x, iy, x + bannerW, iy + bannerH, cornerRadius, bg | 0xff000000, bgAlphaMul);
 
         int textX = x + (b.hasAvatar ? TEXT_X : TEXT_X_PLAIN);
         // Compact banners show only the first content line, matching the mobile
@@ -414,27 +375,34 @@ public class MentionNotificationBanner {
 
 
 
-    // Width-limit a text run by run, keeping each run's style (colors of
-    // multi-colored system lines survive truncation), then append the ellipsis.
-    private static Text truncateStyled(Text src, int maxWidth,
-                                       net.minecraft.client.font.TextRenderer font, String suffix) {
-        int budget = maxWidth - UiLabel.bodyWidth(suffix);
-        MutableText out = Text.empty();
-        int[] used = {0};
-        src.visit((style, text) -> {
-            if (used[0] >= budget) return java.util.Optional.<Object>empty();
-            int w = UiLabel.bodyWidth(text);
-            if (used[0] + w <= budget) {
-                out.append(Text.literal(text).fillStyle(style));
-                used[0] += w;
-            } else {
-                String sub = UiLabel.fit(text, budget - used[0]);
-                out.append(Text.literal(sub).fillStyle(style));
-                used[0] = budget;
+    // Clip after line breaking. Preserve colors, legacy formatting and whole graphemes.
+    private static List<OrderedText> preview(List<OrderedText> lines, int width, int limit) {
+        var result = new java.util.ArrayList<OrderedText>(limit);
+        for (int i = 0; i < Math.min(limit, lines.size()); i++) {
+            var layout = BodyText.desktop(lines.get(i)).layout();
+            var glyphs = layout.glyphs();
+            boolean clipped = i == limit - 1 && lines.size() > limit;
+            int end = glyphs.size();
+            if (clipped) {
+                int budget = width - UiLabel.bodyWidth("...");
+                while (end > 0 && (layout.prefix(end) > budget || (end < glyphs.size() && glyphs.get(end).continuation()))) end--;
             }
-            return java.util.Optional.<Object>empty();
-        }, net.minecraft.text.Style.EMPTY);
-        return out.append(Text.literal(suffix));
+            int count = end;
+            result.add(BodyText.desktop(sink -> {
+                int index = 0;
+                for (int k = 0; k < count; k++) {
+                    var glyph = glyphs.get(k);
+                    var style = glyph.style();
+                    if (style.getClickEvent() != null) style = style.withUnderline(true);
+                    if (!sink.accept(index, style, glyph.cp())) return false;
+                    index += Character.charCount(glyph.cp());
+                }
+                if (clipped) for (int k = 0; k < 3; k++)
+                    if (!sink.accept(index++, net.minecraft.text.Style.EMPTY, '.')) return false;
+                return true;
+            }));
+        }
+        return result;
     }
 
     private static final class ActiveBanner {

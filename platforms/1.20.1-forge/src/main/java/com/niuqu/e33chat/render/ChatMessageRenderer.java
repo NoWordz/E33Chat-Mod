@@ -29,7 +29,7 @@ public final class ChatMessageRenderer {
 
     public static final int BUBBLE_PAD_X = UiTokens.BUBBLE_PAD_X;
     public static final int BUBBLE_PAD_Y = UiTokens.BUBBLE_PAD_Y;
-    static final int NAME_H = UiTokens.MESSAGE_NAME_HEIGHT;
+    static final int NAME_H = BubbleLayout.NAME_HEIGHT;
     static final int TIME_SEP_H = 14;
 
     // ---- Bubble size (px: target text height, 5-14, default 9 = vanilla) ----
@@ -106,7 +106,7 @@ public final class ChatMessageRenderer {
             return lines.size() * font.lineHeight + UiTokens.SM;
         }
         BracketCodec.ParseResult parsed = parseImages(msg.content());
-        if (parsed.images().size() == 1
+        if (msg.replyContent() == null && parsed.images().size() == 1
                 && parsed.images().stream().allMatch(BracketCodec.ImageRef::emote)
                 && parsed.textWithoutImages().getString().isBlank()) {
             return NAME_H + font.lineHeight + UiTokens.XS + EMOTE_MAX_SIZE + UiTokens.XS;
@@ -128,7 +128,7 @@ public final class ChatMessageRenderer {
         float s = bubbleScale(font.lineHeight);
         List<FormattedCharSequence> lines = wrapContent(parsed.textWithoutImages(), font, bubbleWrapWidth(bubbleMaxW, font.lineHeight));
         double contentH = lines.size() * font.lineHeight + BUBBLE_PAD_Y * 2;
-        int replyH = msg.replyContent() == null ? 0 : UiTokens.TIGHT + UiTokens.quoteHeight(font.lineHeight, s);
+        int replyH = msg.replyContent() == null ? 0 : UiTokens.HAIRLINE + UiTokens.quoteHeight(font.lineHeight, s);
         return NAME_H + (int) (contentH * s) + replyH;
     }
 
@@ -190,11 +190,12 @@ public final class ChatMessageRenderer {
 
     /** Height in px for one bubble-less image (state-dependent, panel-clamped, never upscaled). */
     public static int imageEdgeHeight(String url, String nameHint, boolean emote, int panelW) {
-        int maxW = emote ? EMOTE_MAX_SIZE : Math.max(1, panelW - Appearance.avatarSize() - ChatLayout.PAD * 2 - UiTokens.FRAME);
+        int maxW = emote ? EMOTE_MAX_SIZE : BubbleLayout.imageLimit(panelW - Appearance.avatarSize() - ChatLayout.PAD * 2 - UiTokens.FRAME);
+        int maxH = emote ? EMOTE_MAX_SIZE : BubbleLayout.IMAGE_HEIGHT;
         var animated = com.niuqu.e33chat.image.AnimatedImageLoader.peek(url, nameHint);
         if (animated != null && animated.ready() && animated.width() > 0 && animated.height() > 0) {
             float ratio = Math.min((float) maxW / animated.width(),
-                (float) maxW / animated.height());
+                (float) maxH / animated.height());
             ratio = Math.min(1f, ratio);
             return Math.max(1, (int) (animated.height() * ratio));
         }
@@ -202,11 +203,11 @@ public final class ChatMessageRenderer {
         if (entry != null && entry.state() == ImageEntry.State.LOADED
                 && entry.width() > 0 && entry.height() > 0) {
             float ratio = Math.min((float) maxW / entry.width(),
-                (float) maxW / entry.height());
+                (float) maxH / entry.height());
             ratio = Math.min(1f, ratio);
             return Math.max(1, (int) (entry.height() * ratio));
         }
-        return maxW;
+        return maxH;
     }
 
     /** Truncated sender-name sequence shared by bubble and bubble-less paths. */
@@ -229,7 +230,7 @@ public final class ChatMessageRenderer {
     }
 
     /** Bubble-less image message: name + avatar + optional text + images
-     * (240px long-edge, aspect preserved, stacked vertically, direction-aligned). */
+     * (110 × 70 GUI units, aspect preserved, stacked vertically, direction-aligned). */
     public static void renderNoBubbleMessage(GuiGraphics g, Font font,
             ChatMessageStore.ChatMessage msg, int index, int baseY, boolean own, float alpha,
             BracketCodec.ParseResult parsed, int bubbleMaxW,
@@ -252,6 +253,23 @@ public final class ChatMessageRenderer {
         if (showAvatar) drawAvatar(g, skin, avatarX, baseY, alpha);
 
         int y = baseY + (showAvatar ? NAME_H : 0);
+        if (msg.replyContent() != null) {
+            int quoteMaxW = panelW - ChatLayout.PAD * 2 - Appearance.avatarSize() - UiTokens.MARGIN;
+            String quoteText = msg.replySender() + ": " + msg.replyContent();
+            var quoteDisplay = BodyText.quote(quoteText, font, quoteMaxW - UiTokens.QUOTE_RESERVE);
+            int quoteW = Math.min(BodyText.width(quoteDisplay, font) + UiTokens.QUOTE_RESERVE, quoteMaxW);
+            int quoteX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - quoteW) : (avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP);
+            if (quoteX < panelX + ChatLayout.PAD) quoteX = panelX + ChatLayout.PAD;
+            if (quoteX + quoteW > panelX + panelW - ChatLayout.PAD)
+                quoteW = panelX + panelW - ChatLayout.PAD - quoteX;
+            RoundRectRenderer.fill(g, quoteX, y, quoteX + quoteW, y + font.lineHeight + UiTokens.SM, ChatBubbleConfig.BUBBLE_CORNER_RADIUS.get(),
+                ChatBubbleTheme.alphaBlend(c.quoteBg(), (int)(255 * alpha)));
+            RoundRectRenderer.reply(g, quoteX + UiTokens.TIGHT, y + UiTokens.XS + (UiTokens.QUOTE_ICON)/2, (UiTokens.QUOTE_ICON)+UiTokens.XS, ChatBubbleTheme.alphaBlend(c.textSecondary(), (int)(255 * alpha)));
+            renderLineWithClicks(g, font, quoteDisplay,
+                quoteX + UiTokens.QUOTE_LABEL, y + UiTokens.XS, ChatBubbleTheme.alphaBlend(c.textSecondary(), (int)(255 * alpha)),
+                null, index, 0, TextSpan.KIND_QUOTE, 1f, c.quoteBg(), clickableSpans, textSpans, selection);
+            y += font.lineHeight + UiTokens.QUOTE_EXTRA;
+        }
         int contentWidth = 0;
         int lineOffset = 0;
         for (int part = 0; part < parsed.blocks().size(); part++) {
@@ -276,13 +294,14 @@ public final class ChatMessageRenderer {
             lineOffset += lines.size();
             if (part == parsed.images().size()) break;
             var ref = parsed.images().get(part);
-            int maxImgW = ref.emote() ? EMOTE_MAX_SIZE : Math.max(1, panelW - Appearance.avatarSize() - ChatLayout.PAD * 2 - UiTokens.FRAME);
-            int w = maxImgW, h = maxImgW;
+            int maxImgW = ref.emote() ? EMOTE_MAX_SIZE : BubbleLayout.imageLimit(panelW - Appearance.avatarSize() - ChatLayout.PAD * 2 - UiTokens.FRAME);
+            int maxImgH = ref.emote() ? EMOTE_MAX_SIZE : BubbleLayout.IMAGE_HEIGHT;
+            int w = maxImgW, h = maxImgH;
             var animated = animatedEntry(ref.url(), ref.name());
             var animatedFrame = animatedTex(animated);
             if (animatedFrame != null && animatedFrame.width() > 0 && animatedFrame.height() > 0) {
                 float ratio = Math.min((float) maxImgW / animatedFrame.width(),
-                    (float) maxImgW / animatedFrame.height());
+                    (float) maxImgH / animatedFrame.height());
                 ratio = Math.min(1f, ratio);
                 w = Math.max(1, (int) (animatedFrame.width() * ratio));
                 h = Math.max(1, (int) (animatedFrame.height() * ratio));
@@ -291,7 +310,7 @@ public final class ChatMessageRenderer {
                 if (entry != null && entry.state() == ImageEntry.State.LOADED
                         && entry.width() > 0 && entry.height() > 0) {
                     float ratio = Math.min((float) maxImgW / entry.width(),
-                        (float) maxImgW / entry.height());
+                        (float) maxImgH / entry.height());
                     ratio = Math.min(1f, ratio); // never upscale
                     w = Math.max(1, (int) (entry.width() * ratio));
                     h = Math.max(1, (int) (entry.height() * ratio));
@@ -333,26 +352,11 @@ public final class ChatMessageRenderer {
             UiLabel.draw(g, label, DesktopLabels.Style.BODY, lx, baseY + NAME_H + UiTokens.XS+UiTokens.SM, UiLabel.bodyWidth(label)+UiTokens.TIGHT, ChatBubbleTheme.alphaBlend(c.duplicateLabel(), (int)(255 * alpha)), false);
         }
 
-        if (msg.replyContent() != null) {
-            int quoteMaxW = panelW - ChatLayout.PAD * 2 - Appearance.avatarSize() - UiTokens.MARGIN;
-            String quoteText = msg.replySender() + ": " + msg.replyContent();
-            var quoteDisplay = BodyText.quote(quoteText, font, quoteMaxW - UiTokens.QUOTE_RESERVE);
-            int quoteW = Math.min(BodyText.width(quoteDisplay, font) + UiTokens.QUOTE_RESERVE, quoteMaxW);
-            int quoteX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - quoteW) : (avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP);
-            if (quoteX < panelX + ChatLayout.PAD) quoteX = panelX + ChatLayout.PAD;
-            if (quoteX + quoteW > panelX + panelW - ChatLayout.PAD)
-                quoteW = panelX + panelW - ChatLayout.PAD - quoteX;
-            RoundRectRenderer.fill(g, quoteX, y, quoteX + quoteW, y + font.lineHeight + UiTokens.SM, ChatBubbleConfig.BUBBLE_CORNER_RADIUS.get(),
-                ChatBubbleTheme.alphaBlend(c.quoteBg(), (int)(255 * alpha)));
-            RoundRectRenderer.reply(g, quoteX + UiTokens.TIGHT, y + UiTokens.XS + (UiTokens.QUOTE_ICON)/2, (UiTokens.QUOTE_ICON)+UiTokens.XS, ChatBubbleTheme.alphaBlend(c.textSecondary(), (int)(255 * alpha)));
-            renderLineWithClicks(g, font, quoteDisplay,
-                quoteX + UiTokens.QUOTE_LABEL, y + UiTokens.XS, ChatBubbleTheme.alphaBlend(c.textSecondary(), (int)(255 * alpha)),
-                null, index, 0, TextSpan.KIND_QUOTE, 1f, c.quoteBg(), clickableSpans, textSpans, selection);
-        }
+
 
         // Hit-test region for avatar clicks / context menus: the message span.
         bubbleRects.add(new int[]{own ? avatarX - UiTokens.AVATAR_NAME_GAP - contentWidth             : avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP,
-            baseY, contentWidth, y - baseY, index, avatarX, baseY});
+            baseY, contentWidth, y - baseY, index, avatarX, baseY, 0});
     }
 
     /** QQ-style emote: bubble-less image, max 32px, aligned by direction. */
@@ -423,7 +427,7 @@ public final class ChatMessageRenderer {
             .withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, ref.url()))
             .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(ref.url())));
         clickableSpans.add(new ClickableSpan(emoteX, emoteY, w, h, st, ref));
-        bubbleRects.add(new int[]{emoteX, emoteY, w, h, index, avatarX, baseY});
+        bubbleRects.add(new int[]{emoteX, emoteY, w, h, index, avatarX, baseY, 0});
     }
 
     public static String timeKey(long timeMillis, int interval) {
@@ -540,6 +544,17 @@ public final class ChatMessageRenderer {
                                              List<ClickableSpan> clickableSpans,
                                              List<TextSpan> textSpans,
                                              ChatTextSelection selection, boolean clickable) {
+        renderLineWithClicks(g, font, source, x, y, color, fallback, messageIndex, lineIndex, kind,
+            scale, backgroundRgb, clickableSpans, textSpans, selection, clickable, true);
+    }
+
+    private static void renderLineWithClicks(GuiGraphics g, Font font, FormattedCharSequence source,
+                                             int x, int y, int color, Style fallback,
+                                             int messageIndex, int lineIndex, int kind, float scale,
+                                             int backgroundRgb,
+                                             List<ClickableSpan> clickableSpans,
+                                             List<TextSpan> textSpans,
+                                             ChatTextSelection selection, boolean clickable, boolean shadow) {
         FormattedCharSequence line = source;
         List<Style> styles = new ArrayList<>();
         StringBuilder textBuilder = new StringBuilder();
@@ -629,6 +644,10 @@ public final class ChatMessageRenderer {
         // 下划线按“字符级是否有 ClickEvent”逐字标注。line.accept 的 i 是每个
         // 样式段内部的字符下标（会重复从 0 开始），不能直接当 styles 下标；
         // 用运行序号 idx 映射到 hasClickEvent，避免错位/整行下划线。
+        if (range == null && clickableCharRanges.isEmpty()) {
+            BodyText.desktop(line).draw(g, line, x, y, color, shadow);
+            return;
+        }
         int styleLen = styles.size();
         boolean[] hasClickEvent = new boolean[styleLen];
         for (int ri = 0; ri < clickableCharRanges.size(); ri++) {
@@ -652,7 +671,7 @@ public final class ChatMessageRenderer {
             }
             return sink.accept(i, out, cp);
         });
-        BodyText.desktop(line).draw(g, decorated, x, y, color);
+        BodyText.desktop(line).draw(g, decorated, x, y, color, shadow);
     }
 
     public static void renderTimeSeparator(GuiGraphics g, Font font, long timeMillis, int y,
@@ -677,7 +696,7 @@ public final class ChatMessageRenderer {
                                      List<ClickableSpan> clickableSpans,
                                      List<TextSpan> textSpans,
                                      ChatTextSelection selection,
-                                     float alpha, boolean showAvatar) {
+                                     float alpha, boolean showAvatar, boolean groupedNext) {
         if (msg.isSystem()) {
             List<FormattedCharSequence> lines = wrapContent(msg.content(), font, panelW - ChatLayout.PAD * 2 - UiTokens.MESSAGE_RESERVE);
             int yy = baseY + UiTokens.XS;
@@ -714,17 +733,16 @@ public final class ChatMessageRenderer {
         }
 
         BracketCodec.ParseResult parsed = parseImages(msg.content());
-        List<FormattedCharSequence> lines = wrapContent(parsed.textWithoutImages(), font, bubbleMaxW);
 
         // E33Emote-only messages render bubble-less: max 32px, aligned by direction.
-        if (parsed.images().size() == 1
+        if (msg.replyContent() == null && parsed.images().size() == 1
                 && parsed.images().stream().allMatch(BracketCodec.ImageRef::emote)
                 && parsed.textWithoutImages().getString().isBlank()) {
             renderEmoteMessage(g, font, msg, index, baseY, own, alpha, c, skin,
                 panelX, panelW, bubbleRects, clickableSpans, textSpans, selection, showAvatar);
             return;
         }
-        // Any message carrying images renders bubble-less too (240px long-edge,
+        // Any message carrying images renders bubble-less too (110 × 70 GUI units,
         // aspect preserved, stacked vertically, direction-aligned).
         if (!parsed.images().isEmpty()) {
             renderNoBubbleMessage(g, font, msg, index, baseY, own, alpha, parsed, bubbleMaxW, c, skin,
@@ -732,10 +750,8 @@ public final class ChatMessageRenderer {
             return;
         }
 
-        // Bubble path only: re-wrap at the scaled width so bigger bubbles fit fewer
-        // characters per line (bubble-less emote/image paths above keep the unscaled lines).
         float s = bubbleScale(font.lineHeight);
-        lines = wrapContent(parsed.textWithoutImages(), font, bubbleWrapWidth(bubbleMaxW, font.lineHeight));
+        List<FormattedCharSequence> lines = wrapContent(parsed.textWithoutImages(), font, scaledWrapWidth(bubbleMaxW, s));
         int textW = 0;
         for (var line : lines) textW = Math.max(textW, BodyText.width(line, font));
         int bubbleW = (int) ((textW + BUBBLE_PAD_X * 2) * s);
@@ -744,10 +760,10 @@ public final class ChatMessageRenderer {
         int avatarX, bubbleX;
         if (own) {
             avatarX = panelX + panelW - ChatLayout.PAD - Appearance.avatarSize();
-            bubbleX = avatarX - UiTokens.AVATAR_GAP - bubbleW;
+            bubbleX = avatarX - BubbleLayout.AVATAR_GAP - bubbleW;
         } else {
             avatarX = panelX + ChatLayout.PAD;
-            bubbleX = avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP;
+            bubbleX = avatarX + Appearance.avatarSize() + BubbleLayout.AVATAR_GAP;
         }
 
         int nameY = baseY;
@@ -764,7 +780,8 @@ public final class ChatMessageRenderer {
                 index, 0, TextSpan.KIND_NAME, 1f, c.panelBg(), clickableSpans, textSpans, selection, false);
         }
 
-        int bubbleY = baseY + (showAvatar ? NAME_H : 0);
+        int quoteTop = baseY + (showAvatar ? NAME_H - (msg.replyContent() == null ? 0 : UiTokens.HAIRLINE) : 0);
+        int bubbleY = quoteTop + (msg.replyContent() == null ? 0 : UiTokens.HAIRLINE + UiTokens.quoteHeight(font.lineHeight, s));
         int avatarY = baseY;
 
         int bg = own ? ownBubbleColor : otherBubbleColor;
@@ -773,8 +790,9 @@ public final class ChatMessageRenderer {
         // 气泡背景：SDF 圆角（shader 数学，任何半径平滑；配置实时生效，不可被资源包覆盖）
         // 坐标已含 bubble_size 缩放，圆角半径同样按比例缩放，否则放大后圆角相对变小
         if (index == searchHighlightIndex) bg = UiFeedback.tint(bg, c.focusRing(), .25f);
-        RoundRectRenderer.circular(g, bubbleX, bubbleY, bubbleX + bubbleW, bubbleY + bubbleH,
-            cornerRadius * s, ChatBubbleTheme.alphaBlend(bg, (int)(255 * alpha)));
+        RoundRectRenderer.bubble(g, bubbleX, bubbleY, bubbleX + bubbleW, bubbleY + bubbleH,
+            cornerRadius * s, ChatBubbleTheme.alphaBlend(bg, (int)(255 * alpha)),
+            BubbleLayout.mode(own, !showAvatar, groupedNext, cornerRadius));
 
         Style fb = findRootClickStyle(msg.content());
         int fgA = ChatBubbleTheme.alphaBlend(fg, (int)(255 * alpha));
@@ -791,7 +809,7 @@ public final class ChatMessageRenderer {
             g.pose().translate(textSX, textSY, 0);
             if (s != 1f) g.pose().scale(s, s, 1f);
             renderLineWithClicks(g, font, lines.get(li), 0, 0, fgA, fb,
-                index, li, TextSpan.KIND_CONTENT, s, bg, clickableSpans, textSpans, selection);
+                index, li, TextSpan.KIND_CONTENT, s, bg, clickableSpans, textSpans, selection, true, false);
             g.pose().popPose();
             for (int i = beforeLine; i < clickableSpans.size(); i++) {
                 ClickableSpan sp = clickableSpans.get(i);
@@ -835,13 +853,13 @@ public final class ChatMessageRenderer {
             int quoteTextW = (int)(BodyText.width(quoteDisplay, font) * s);
             int quoteW = Math.min(quoteTextW + (int)(UiTokens.QUOTE_RESERVE * s), quoteMaxW);
             int quoteH = UiTokens.quoteHeight(font.lineHeight, s);
-            int quoteY = bubbleY + bubbleH + UiTokens.TIGHT;
+            int quoteY = quoteTop;
             int quoteX = own ? (bubbleX + bubbleW - quoteW) : bubbleX;
             if (quoteX < panelX + ChatLayout.PAD) quoteX = panelX + ChatLayout.PAD;
             if (quoteX + quoteW > panelX + panelW - ChatLayout.PAD)
                 quoteW = panelX + panelW - ChatLayout.PAD - quoteX;
             // 引用块：SDF 圆角（随 bubble_size 缩放）
-            RoundRectRenderer.circular(g, quoteX, quoteY, quoteX + quoteW, quoteY + quoteH, cornerRadius * s, ChatBubbleTheme.alphaBlend(c.quoteBg(), (int)(255 * alpha)));
+            RoundRectRenderer.inset(g, quoteX, quoteY, quoteX + quoteW, quoteY + quoteH, cornerRadius * s, ChatBubbleTheme.alphaBlend(c.quoteBg(), (int)(255 * alpha)));
             RoundRectRenderer.reply(g, quoteX + (int)(UiTokens.TIGHT*s), quoteY + (int)(UiTokens.XS*s) + (Math.max(1,(int)(UiTokens.QUOTE_ICON*s)))/2, (Math.max(1,(int)(UiTokens.QUOTE_ICON*s)))+UiTokens.XS, ChatBubbleTheme.alphaBlend(c.textSecondary(), (int)(255 * alpha)));
             int beforeText = textSpans.size();
             g.pose().pushPose();
@@ -861,7 +879,7 @@ public final class ChatMessageRenderer {
             }
         }
 
-        bubbleRects.add(new int[]{bubbleX, bubbleY, bubbleW, bubbleH, index, avatarX, baseY});
+        bubbleRects.add(new int[]{bubbleX, bubbleY, bubbleW, bubbleH, index, avatarX, baseY, 0});
 
 
     }

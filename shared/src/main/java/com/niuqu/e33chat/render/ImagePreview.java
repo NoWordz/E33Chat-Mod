@@ -1,19 +1,18 @@
 package com.niuqu.e33chat.render;
 
-import com.niuqu.e33chat.image.BracketCodec.ImageRef;
 import com.niuqu.e33chat.render.ComposerLayout.Box;
 
 /** The preview borrows the same cached frame as the clicked message. */
-public final class ImagePreview {
-    private ImageRef source;
+public final class ImagePreview<T> {
+    private T source;
     private double zoom = 1;
     private double panX, panY;
     private Box bounds;
 
-    public ImageRef source() { return source; }
+    public T source() { return source; }
     public boolean active() { return source != null; }
 
-    public void open(ImageRef image) {
+    public void open(T image) {
         source = image;
         bounds = null;
         zoom = 1;

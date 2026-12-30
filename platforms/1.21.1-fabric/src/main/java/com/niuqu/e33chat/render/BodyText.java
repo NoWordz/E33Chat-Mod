@@ -86,20 +86,26 @@ public record BodyText(OrderedText delegate, BodyLayout<Style> layout) implement
     }
 
     public void draw(DrawContext g, OrderedText decorated, int x, int y, int color) {
-        List<Style> styles = new ArrayList<>();
-        decorated.accept((i, st, cp) -> styles.add(st));
-        for (int start = 0; start < styles.size();) {
-            Style st = styles.get(start);
+        draw(g, decorated, x, y, color, true);
+    }
+
+    public void draw(DrawContext g, OrderedText decorated, int x, int y, int color, boolean shadow) {
+        var glyphs = layout.glyphs();
+        List<Style> styles = decorated == this ? null : new ArrayList<>(glyphs.size());
+        if (styles != null) decorated.accept((i, st, cp) -> styles.add(st));
+        for (int start = 0; start < glyphs.size();) {
+            Style st = styles == null ? glyphs.get(start).style() : styles.get(start);
             int end = start;
             StringBuilder run = new StringBuilder();
             do {
-                run.appendCodePoint(layout.glyphs().get(end++).cp());
-            } while (end < styles.size() && (layout.glyphs().get(end).continuation() || st.equals(styles.get(end))));
+                run.appendCodePoint(glyphs.get(end++).cp());
+            } while (end < glyphs.size() && (glyphs.get(end).continuation()
+                    || st.equals(styles == null ? glyphs.get(end).style() : styles.get(end))));
             int ink = st.getColor() == null ? color : (color & 0xff000000) | (st.getColor().getRgb() & 0xffffff);
             int left = x + layout.prefix(start);
             UiLabel.draw(g, run.toString(), st.isItalic() ? (st.isBold() ? DesktopLabels.Style.BOLD_ITALIC : DesktopLabels.Style.ITALIC)
                 : st.isBold() ? DesktopLabels.Style.STRONG : DesktopLabels.Style.BODY,
-                left, y + 4, 4096, ink, false);
+                left, y + 4, 4096, ink, false, shadow);
             if (st.isStrikethrough()) RoundRectRenderer.rect(g, left, y + 4, x + layout.prefix(end), y + 5, ink);
             if (st.isUnderlined()) RoundRectRenderer.rect(g, left, y + 8, x + layout.prefix(end), y + 9, ink);
             start = end;

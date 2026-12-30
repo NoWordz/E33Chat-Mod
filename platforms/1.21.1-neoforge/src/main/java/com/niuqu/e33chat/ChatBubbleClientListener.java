@@ -6,7 +6,6 @@ import com.niuqu.e33chat.render.ChatBubbleHudOverlay;
 import com.niuqu.e33chat.ui.BedScreen;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.InBedChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -37,33 +36,7 @@ public class ChatBubbleClientListener {
             // our minimal bed screen so the Leave Bed button survives the chat rework
             event.setCanceled(true);
             Minecraft.getInstance().setScreen(new BedScreen());
-        } else if (event.getScreen() instanceof ChatScreen chatScreen
-                && !(chatScreen instanceof ChatBubbleScreen)) {
-            event.setCanceled(true);
-            String initial = getChatInitialText(chatScreen);
-            Minecraft.getInstance().setScreen(new ChatBubbleScreen(initial));
         }
-    }
-
-    private static String getChatInitialText(ChatScreen chatScreen) {
-        try {
-            var f = ChatScreen.class.getDeclaredField("initial");
-            f.setAccessible(true);
-            String val = (String) f.get(chatScreen);
-            return val != null ? val : "";
-        } catch (Exception e) {
-            // ignore
-        }
-        for (var f : ChatScreen.class.getDeclaredFields()) {
-            if (f.getType() == String.class) {
-                f.setAccessible(true);
-                try {
-                    String val = (String) f.get(chatScreen);
-                    if (val != null && !val.isEmpty()) return val;
-                } catch (Exception ignored) {}
-            }
-        }
-        return "";
     }
 
     @SubscribeEvent
@@ -112,6 +85,7 @@ public class ChatBubbleClientListener {
         // Fresh server = fresh group state; then announce the mod so the
         // server routes group chat as packets and pushes the group directory.
         com.niuqu.e33chat.chat.GroupChannelState.reset();
+        ChatBubbleScreen.resetSession();
         com.niuqu.e33chat.store.ChatMessageStore.clearSeenPlayers();
         announceToServer();
     }

@@ -17,9 +17,9 @@ public final class AnnouncementScreen extends EcScreen {
     private final List<Row> rows = new ArrayList<>();
     private int pressedLink = -1;
     private record Row(String text, String link, String suffix, String url, int offset, int length) {
-        static Row of(String line) {
-            String url = Announcement.link(line);
-            if (url == null) return new Row(line, "", "", null, 0, 0);
+        static Row of(String key, String line) {
+            String url = Announcement.link(key);
+            if (url == null || line.indexOf('[') < 0 || line.indexOf(']') <= line.indexOf('[')) return new Row(line, "", "", null, 0, 0);
             int a = line.indexOf('['), b = line.indexOf(']');
             String prefix = line.substring(0,a), label = line.substring(a+1,b);
             return new Row(prefix, label, line.substring(b+1), url,
@@ -60,7 +60,7 @@ public final class AnnouncementScreen extends EcScreen {
     }
 
     private AnnouncementScreen(Screen parent, Announcement notice) {
-        super(Component.literal("E33Chat 3.0.0  ·  公告"));
+        super(Component.translatable("e33chat.announcement.title"));
         this.parent = parent;
         this.notice = notice;
     }
@@ -71,16 +71,10 @@ public final class AnnouncementScreen extends EcScreen {
         rows.clear();
         pressedLink = -1;
         armed = false;
-        for (String line : Announcement.BODY.lines().toList()) {
-            while (UiLabel.labelWidth(line, Style.LABEL) > w - 36 && line.length() > 1) {
-                int end = line.length() - 1;
-                while (end > 1 && UiLabel.labelWidth(line.substring(0, end), Style.LABEL) > w - 36) end--;
-                int open = line.indexOf('[');
-                if (open > 0 && end > open && end <= line.indexOf(']')) end = open;
-                rows.add(Row.of(line.substring(0, end)));
-                line = line.substring(end);
-            }
-            rows.add(Row.of(line));
+        for (String key : Announcement.LINES) {
+            String text = key.equals("space") ? "" : Component.translatable("e33chat.announcement." + key).getString();
+            for (String line : Announcement.wrap(text, w - 36, value -> UiLabel.labelWidth(value, Style.LABEL)))
+                rows.add(Row.of(key, line));
         }
         capacity = Math.min(rows.size(), Math.max(1, (height - 86) / 15));
         h = 70 + capacity * 15;
@@ -133,14 +127,14 @@ public final class AnnouncementScreen extends EcScreen {
             int top = y+32+scroll*capacity*15/rows.size();
             RoundRectRenderer.inset(g, x+w-11, top, x+w-9, top+capacity*capacity*15/rows.size(), 1, c.scrollbar());
         }
-        if (failed) UiLabel.draw(g, "无法保存，请重试", Style.LABEL, x+14, y+h-16, w-122, c.textPrimary(), false);
+        if (failed) UiLabel.draw(g, Component.translatable("e33chat.announcement.error").getString(), Style.LABEL, x+14, y+h-16, w-122, c.textPrimary(), false);
         notice.shown(now());
         int left = notice.remaining(now());
         armedAction = armed ? "ok" : null;
-        if (left==0) action(g, c, "ok", "确认", x+w-102, y+h-26, 96, 20, over(mx,my), true);
+        if (left==0) action(g, c, "ok", Component.translatable("e33chat.announcement.ok").getString(), x+w-102, y+h-26, 96, 20, over(mx,my), true);
         else {
             RoundRectRenderer.control(g, x+w-102, y+h-26, x+w-6, y+h-6, UiFeedback.Family.ACTION.radius, c.action(0));
-            UiLabel.centered(g, "确认 ("+left+"s)", x+w-54, y+h-16, 90, c.textMuted());
+            UiLabel.centered(g, Component.translatable("e33chat.announcement.wait", left).getString(), x+w-54, y+h-16, 90, c.textMuted());
         }
     }
 

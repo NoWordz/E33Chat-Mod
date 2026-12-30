@@ -156,6 +156,7 @@ public final class GroupManager {
         boolean disbanded = false;
         if (g.members.isEmpty()) {
             groups.remove(name);
+            ChatServerListener.forgetGroupHistory(name);
             disbanded = true;
         } else if (player.getUUID().equals(g.owner)) {
             g.owner = g.members.iterator().next();
@@ -177,6 +178,7 @@ public final class GroupManager {
             return;
         }
         groups.remove(name);
+        ChatServerListener.forgetGroupHistory(name);
         if (!save()) { fail(player, "e33chat.group.save_failed"); return; }
         ok(player, "e33chat.group.deleted", name);
         broadcastGroupList();

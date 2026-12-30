@@ -9,15 +9,10 @@ name: Build
 on:
   push:
     branches: ["main"]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
   pull_request:
     branches: ["main"]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -35,6 +30,8 @@ jobs:
       # 必须互相存在、映射层孪生不缺不重。红的原因会直接写在日志里。
       - name: 校验 versions/ 与各平台的身份来源
         run: python3 tools/verify_targets.py --matrix-out "$RUNNER_TEMP/matrix.json"
+
+      - run: python3 tools/test_chat_entry_hud.py && python3 tools/test_release.py
 
       - name: 导出矩阵
         id: matrix
@@ -70,7 +67,7 @@ jobs:
         working-directory: ${{ matrix.project }}
         run: |
           chmod +x ./gradlew
-          ./gradlew build -PrunTests --no-daemon
+          ./gradlew test build -PrunTests --no-daemon --no-configuration-cache
 
       # 取产物：sources 一律不要，且每个目标必须恰好一个发布 jar ——
       # 产物名有歧义时取件规则要重新定，不能静默多拿少拿。
@@ -87,11 +84,32 @@ jobs:
             exit 1
           fi
 
-      - name: 上传产物
+      - name: Test diagnostics
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
-          # buildable: false 但工程存在的目标照样编，名字上带出"未验证"。
-          # 后缀由 verify_targets.py 算好放进矩阵 —— 不在这里拼表达式。
-          name: e33chat-${{ matrix.target }}${{ matrix.suffix }}
+          name: diagnostics-${{ matrix.target }}
+          path: ${{ matrix.project }}/build/reports/
+
+      - name: 上传产物
+        if: matrix.buildable
+        uses: actions/upload-artifact@v7
+        with:
+          name: e33chat-${{ matrix.target }}
           path: dist/*.jar
           if-no-files-found: error
+
+  verify:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: e33chat-*
+          merge-multiple: true
+          path: jars
+      - name: Preview both stores from tested JARs
+        run: |
+          python3 tools/verify_targets.py --matrix-out matrix.json
+          python3 tools/publish_stores.py --matrix matrix.json --directory jars

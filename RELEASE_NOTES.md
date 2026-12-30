@@ -1,5 +1,25 @@
 # Release Notes
 
+## v3.0.0
+
+**更改**
+
+- 会话栏默认宽度为 170，卡片显示时间和预览，联系人页可以直接私聊。
+- 更新气泡、主题、壁纸、输入框和引用布局，加号菜单可直接选图并显示紧凑预览。
+- 公告支持中英文，通知横幅保留富文本，私聊和提及提示音恢复。
+- 修复设置保存、重复回显、引用和历史串到其他会话的问题。
+- 改善长历史加载、动图内存占用和大图传输。
+
+----
+
+**Changed**
+
+- The conversation list defaults to 170 and shows times and previews, with direct messaging from Contacts.
+- Updated bubbles, themes, wallpapers, input and quotes, with a new image picker and compact previews.
+- Announcements support Chinese and English, banners keep text formatting, and whisper and mention sounds work again.
+- Fixed settings persistence, duplicate echoes and misrouted quotes and history.
+- Improved long history loading, animated image memory use and large image transfers.
+
 ## v2.5.0
 
 **修复**

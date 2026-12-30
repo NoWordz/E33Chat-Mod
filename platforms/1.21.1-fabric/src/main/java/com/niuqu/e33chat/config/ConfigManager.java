@@ -32,7 +32,7 @@ public final class ConfigManager {
             }
         }
         ChatBubbleConfig def = ChatBubbleConfig.defaults();
-        save(path, def);
+        if (!save(path, def)) return def;
         LoggerFactory.getLogger("e33chat").info("[e33chat] Created default config | soundPublic=" + def.soundPublic() + " | soundSystem=" + def.soundSystem());
         return def;
     }
@@ -55,7 +55,7 @@ public final class ConfigManager {
             c.historyRetentionDays(), c.timeSeparatorMinutes(),
             c.panelWidth(), c.sidebarWidth() < 88 ? d.sidebarWidth() : c.sidebarWidth(),
             c.uiRadius() == null ? d.uiRadius() : Math.max(0, Math.min(30, c.uiRadius())),
-            c.uiScale() < 75 || c.uiScale() > 200 ? d.uiScale() : c.uiScale(), c.panelFullscreen(), c.twelveHour(), Math.max(0, Math.min(30, c.bubbleCornerRadius())),
+            c.uiScale() < 75 || c.uiScale() > 250 ? d.uiScale() : c.uiScale(), c.panelFullscreen(), c.twelveHour(), Math.max(0, Math.min(30, c.bubbleCornerRadius())),
             c.ownBubbleColor() != null ? c.ownBubbleColor() : d.ownBubbleColor(),
             c.otherBubbleColor() != null ? c.otherBubbleColor() : d.otherBubbleColor(),
             c.ownTextColor() != null ? c.ownTextColor() : d.ownTextColor(),
@@ -110,7 +110,7 @@ public final class ConfigManager {
             opacity(c.railOpacity(), template.rail));
     }
 
-    public static void save(Path path, ChatBubbleConfig config) {
+    public static boolean save(Path path, ChatBubbleConfig config) {
         try {
             Files.createDirectories(path.getParent());
             // Write-then-move: a crash mid-write leaves the old file intact
@@ -126,8 +126,10 @@ public final class ConfigManager {
             } catch (java.nio.file.AtomicMoveNotSupportedException e) {
                 Files.move(tmp, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
+            return true;
         } catch (Exception e) {
-            LoggerFactory.getLogger("e33chat").warn("[e33chat] Failed to save config", e);
+            LoggerFactory.getLogger("e33chat").warn("[e33chat] Failed to save config at {}", path, e);
+            return false;
         }
     }
 }

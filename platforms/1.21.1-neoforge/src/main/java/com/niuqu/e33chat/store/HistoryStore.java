@@ -210,8 +210,24 @@ public final class HistoryStore {
 
     // 1.21.1 Component codecs need a registry provider; fall back to the connection
     // registries, then static builtins, so styles survive the quit-to-title save
+    // Capture the connection's lookup on the client thread, before a world switch.
+    private static final ThreadLocal<net.minecraft.core.HolderLookup.Provider> workerLookup = new ThreadLocal<>();
+
+    static <T> java.util.function.Supplier<T> withRegistries(java.util.function.Supplier<T> task) {
+        var lookup = registries();
+        return () -> {
+            workerLookup.set(lookup);
+            try { return task.get(); }
+            finally { workerLookup.remove(); }
+        };
+    }
+
     static net.minecraft.core.HolderLookup.Provider registries() {
-        var level = Minecraft.getInstance().level;
+        var captured = workerLookup.get();
+        if (captured != null) return captured;
+        var client = Minecraft.getInstance();
+        if (client == null) return net.minecraft.core.RegistryAccess.EMPTY;
+        var level = client.level;
         if (level != null) return level.registryAccess();
         var conn = Minecraft.getInstance().getConnection();
         if (conn != null) return conn.registryAccess();

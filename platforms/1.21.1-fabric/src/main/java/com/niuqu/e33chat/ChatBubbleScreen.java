@@ -35,6 +35,9 @@ import com.niuqu.e33chat.ui.EmoteStore;
 import com.niuqu.e33chat.image.BracketCodec;
 import com.niuqu.e33chat.render.MessageHeights;
 import com.niuqu.e33chat.render.ReadingAnchor;
+import com.niuqu.e33chat.render.MessageLayout;
+import com.niuqu.e33chat.render.BubbleLayout;
+import com.niuqu.e33chat.render.ChatSidebar;
 import com.niuqu.e33chat.image.ImageEntry;
 import com.niuqu.e33chat.image.ImageLoader;
 import com.niuqu.e33chat.image.ImageUploader;
@@ -81,13 +84,14 @@ import java.util.Optional;
 import java.util.UUID;
 
 public class ChatBubbleScreen extends ChatScreen {
-    private final com.niuqu.e33chat.render.ImagePreview preview = new com.niuqu.e33chat.render.ImagePreview();
+    private final com.niuqu.e33chat.render.ImagePreview<BracketCodec.ImageRef> preview = new com.niuqu.e33chat.render.ImagePreview<>();
 
     // Layout
     private int panelX, panelW;
     private static final int TITLE_H = ComposerLayout.HEADER_HEIGHT;
     public int panelLeft() { return panelX; }
     public int panelRight() { return panelX + panelW; }
+    public UiViewport chatViewport() { return viewport; }
     public ComposerLayout.Header headerLayout(int w, int h, int preferredX) {
         String time = com.niuqu.e33chat.render.ChatClock.time(LocalTime.now(), ChatBubbleClientSetup.config().twelveHour());
         return ComposerLayout.header(panelX, panelW,
@@ -98,7 +102,7 @@ public class ChatBubbleScreen extends ChatScreen {
     private static final int PAD = ComposerLayout.MESSAGE_PAD;
     private static final int BUBBLE_PAD_X = UiTokens.BUBBLE_PAD_X;
     private static final int BUBBLE_PAD_Y = UiTokens.BUBBLE_PAD_Y;
-    private static final int NAME_H = UiTokens.MESSAGE_NAME_HEIGHT;
+    private static final int NAME_H = BubbleLayout.NAME_HEIGHT;
     private static final int TIME_SEP_H = 14;
     public static final int BAR_H = ComposerLayout.HEIGHT;
     private int listWidth;
@@ -160,9 +164,26 @@ public class ChatBubbleScreen extends ChatScreen {
     private final String initialText;
     private String historyBuffer = "";
     private int historyPos = -1;
+    private static final java.util.Map<String, java.util.List<String>> privateHistory = new java.util.HashMap<>();
+
+    public static void resetSession() {
+        privateHistory.clear();
+        savedConversation = null;
+        savedInput = "";
+    }
+
+    private int historySize() {
+        return whisperPartner == null ? client.inGameHud.getChatHud().getMessageHistory().size()
+                : privateHistory.getOrDefault(whisperPartner, java.util.List.of()).size();
+    }
+
+    private String historyEntry(int index) {
+        return whisperPartner == null ? client.inGameHud.getChatHud().getMessageHistory().get(index) : privateHistory.get(whisperPartner).get(index);
+    }
     private int scrollOffset;
     private int maxScroll;
     private boolean scrollToBottom = true;
+    private final MessageLayout<ChatMessageStore.ChatMessage> messageLayout = new MessageLayout<>();
     private final ReadingAnchor<ChatMessageStore.ChatMessage> readingAnchor = new ReadingAnchor<>();
     private boolean firstRender = true;
     private static String savedInput = "";
@@ -206,23 +227,18 @@ public class ChatBubbleScreen extends ChatScreen {
         sidebarSearchBox.setText(visible ? "" : chatFilter);
         sidebarMaxScroll = visible ? 0 : chatListOffset;
         sidebarPane.setOffset(sidebarMaxScroll);
-        setFocused(visible ? sidebarSearchBox : chatField);
+        setFocused(chatField);
     }
+
+    private final SidebarRows.Cache sidebarCache = new SidebarRows.Cache();
 
     private SidebarRows sidebarRows() {
         var player = client.player;
         if (player == null || player.networkHandler == null) return SidebarRows.EMPTY;
-        var online = new java.util.HashMap<String, java.util.UUID>();
-        for (var info : player.networkHandler.getPlayerList()) {
-            var profile = info.getProfile();
-            online.put(profile.getName(), profile.getId());
-        }
         java.util.Set<String> recent = contacts ? java.util.Set.of() : ChatMessageStore.recentWhispers();
-        if (!contacts && whisperPartner != null && !recent.contains(whisperPartner)) {
-            recent = new java.util.LinkedHashSet<>(recent);
-            recent.add(whisperPartner);
-        }
-        return SidebarRows.collect(contacts, online, recent, player.getName().getString(),
+        return sidebarCache.resolve(contacts, player.networkHandler.getPlayerList(),
+                info -> info.getProfile().getName(), info -> info.getProfile().getId(),
+                recent, player.getName().getString(), ChatBubbleClientSetup.config().sidebarHidePatterns(),
                 ChatBubbleClientSetup.config()::isSidebarHidden, sidebarSearchBox.getText(), Text.translatable("e33chat.sidebar.public").getString());
     }
 
@@ -359,6 +375,7 @@ public class ChatBubbleScreen extends ChatScreen {
         } else {
             msgHeightCache.clear();
         }
+        messageLayout.invalidate();
         lastHeightKey = key;
     }
 
@@ -465,7 +482,7 @@ public class ChatBubbleScreen extends ChatScreen {
         if (currentDraft == null) currentDraft = draftKey();
         ChatMessageStore.setScreenOpen(true);
         if (previous[0] == null) {
-            historyPos = client.inGameHud.getChatHud().getMessageHistory().size();
+            historyPos = historySize();
             animStart = Util.getMeasuringTimeMs();
             firstRender = true;
             closing = false;
@@ -488,7 +505,7 @@ public class ChatBubbleScreen extends ChatScreen {
         titleY = 0;
         msgTop = titleY + TITLE_H + ComposerLayout.messageInset(ComposerLayout.CONVERSATION_RADIUS);
         barTop = height - BAR_H - ComposerLayout.bottomInset(ComposerLayout.CONVERSATION_RADIUS);
-        msgBottom = Math.max(0, barTop - ComposerLayout.GUTTER - UiTokens.SM);
+        msgBottom = Math.max(0, barTop + ComposerLayout.BUTTON + ComposerLayout.GAP);
 
         int ibY = composer().editorY() - UiTokens.TIGHT;
         inputY = ibY;
@@ -611,7 +628,7 @@ public class ChatBubbleScreen extends ChatScreen {
         titleY = 0;
         msgTop = titleY + TITLE_H + ComposerLayout.messageInset(ComposerLayout.CONVERSATION_RADIUS);
         barTop = height - BAR_H - ComposerLayout.bottomInset(ComposerLayout.CONVERSATION_RADIUS);
-        msgBottom = Math.max(0, barTop - ComposerLayout.GUTTER - UiTokens.SM);
+        msgBottom = Math.max(0, barTop + ComposerLayout.BUTTON + ComposerLayout.GAP);
 
         int ibY = composer().editorY() - UiTokens.TIGHT;
         inputY = ibY;
@@ -675,6 +692,19 @@ public class ChatBubbleScreen extends ChatScreen {
         rebuildLayout();
     }
 
+    private static void cardTitle(DrawContext g, String name, ChatMessageStore.ChatMessage latest,
+                                  int width, int y, int ink, int muted) {
+        int available = ComposerLayout.nameWidth(width, false);
+        int center = y + (latest == null ? ComposerLayout.ROW / 2 : UiTokens.SECTION);
+        if (latest != null) {
+            String clock = com.niuqu.e33chat.render.ChatClock.cardTime(latest.time(), ChatBubbleClientSetup.config().twelveHour());
+            int timeWidth = UiLabel.labelWidth(clock, DesktopLabels.Style.META);
+            UiLabel.draw(g, clock, DesktopLabels.Style.META, width - ComposerLayout.HEAD_X, center, timeWidth, muted, true);
+            available -= timeWidth + UiTokens.SM;
+        }
+        UiLabel.draw(g, name, DesktopLabels.Style.CARD_NAME, ComposerLayout.NAME_OFFSET, center, available, ink, false);
+    }
+
     private static final int SIDEBAR_SEARCH_H = ComposerLayout.SEARCH_HEIGHT;
 
     private void renderSidebar(DrawContext g, int mouseX, int mouseY, float alpha) {
@@ -706,13 +736,13 @@ public class ChatBubbleScreen extends ChatScreen {
             boolean hoverTab = mouseX >= 0 && mouseX < listWidth && mouseY >= y && mouseY < y + itemH;
             RoundRectRenderer.flatCard(g, sbx, y, sbx+sbw, y+itemH, UiTokens.SURFACE_RADIUS,
                     feedback.conversation(c(), "public", isPublic, hoverTab, alpha));
-            drawTextureIconAlpha(g, iconTex("public_icon"), ComposerLayout.HEAD_X, y + UiTokens.MD, ComposerLayout.HEAD, alpha);
+            ChatSidebar.drawChatIcon(g, ComposerLayout.HEAD_X, y + UiTokens.MD, ComposerLayout.HEAD, c().textPrimary(), alpha);
             String publicLabel = Text.translatable("e33chat.sidebar.public").getString();
             ChatMessageStore.ChatMessage latestPub = ChatMessageStore.getLatestPublicMessage();
-            UiLabel.draw(g, publicLabel, DesktopLabels.Style.LABEL, nameX, y + (latestPub == null ? ComposerLayout.ROW / 2 : UiTokens.SECTION), ComposerLayout.nameWidth(listWidth, false), ink, false);
+            cardTitle(g, publicLabel, latestPub, listWidth, y, ink, muted);
             if (latestPub != null) {
                 int previewMaxW = ComposerLayout.nameWidth(listWidth, false);
-                String preview = LegacyRuns.plain(ChatMessageStore.singleLine(com.niuqu.e33chat.image.BracketCodec.preview(latestPub.content().getString(), Text.translatable("e33chat.image.placeholder").getString())));
+                String preview = ChatSidebar.preview(latestPub);
                 UiLabel.draw(g, preview, DesktopLabels.Style.META, nameX, y + ComposerLayout.PREVIEW_CENTER, previewMaxW, muted, false);
             }
             y += itemH + ComposerLayout.ROW_GAP;
@@ -731,8 +761,7 @@ public class ChatBubbleScreen extends ChatScreen {
             if (totalH == 0) {
                 sidebarMaxScroll = 0;
                 sidebarPane.setOffset(0);
-                String noPlayers = Text.translatable(rows.contacts() ? "e33chat.sidebar.no_players" : "e33chat.sidebar.end").getString();
-                UiLabel.draw(g, noPlayers, DesktopLabels.Style.META, sbx + UiTokens.SM, startY + UiTokens.XL + UiTokens.HAIRLINE, sbw - UiTokens.LG, muted, false);
+                ChatSidebar.drawNoPlayers(g, listWidth, startY, visibleBottom, muted);
             } else {
                 int maxSideScroll = Math.max(0, totalH - (visibleBottom - startY));
                 sidebarMaxScroll = maxSideScroll;
@@ -754,19 +783,25 @@ public class ChatBubbleScreen extends ChatScreen {
                         drawPlayerHead(g, skin, ComposerLayout.HEAD_X, scrollY + (ComposerLayout.ROW - ComposerLayout.HEAD) / 2,
                                 ComposerLayout.HEAD, ComposerLayout.HEAD, alpha);
 
-                        boolean unread = ChatMessageStore.hasUnreadWhisper(name);
-                        int maxNameW = ComposerLayout.nameWidth(listWidth, unread);
-                        ChatMessageStore.ChatMessage latest = rows.contacts() ? null : ChatMessageStore.getLatestWhisperWith(name);
-                        UiLabel.draw(g, name, DesktopLabels.Style.LABEL, nameX, scrollY + (latest == null ? ComposerLayout.ROW / 2 : UiTokens.SECTION), maxNameW, ink, false);
-                        if (latest != null) {
-                            String preview = LegacyRuns.plain(ChatMessageStore.singleLine(com.niuqu.e33chat.image.BracketCodec.preview(latest.content().getString(), Text.translatable("e33chat.image.placeholder").getString())));
-                            UiLabel.draw(g, preview, DesktopLabels.Style.META, nameX, scrollY + ComposerLayout.PREVIEW_CENTER, maxNameW, muted, false);
+                        var latest = ChatMessageStore.getLatestWhisperWith(name);
+                        cardTitle(g, name, latest, listWidth, scrollY, ink, muted);
+                        int count = ChatMessageStore.unreadWhispers(name);
+                        int center = scrollY + ComposerLayout.PREVIEW_CENTER;
+                        int previewWidth = ComposerLayout.nameWidth(listWidth, false);
+                        if (count > 0) {
+                            String badge = count > 99 ? "99+" : Integer.toString(count);
+                            int h = UiTokens.XL;
+                            int w = Math.max(h, UiLabel.labelWidth(badge, DesktopLabels.Style.STRONG) + UiTokens.SM);
+                            int right = listWidth - ComposerLayout.HEAD_X;
+                            RoundRectRenderer.circular(g, right-w, center-h/2, right, center+h/2, h/2f,
+                                    ChatBubbleTheme.alphaBlend(0xffe33843, Math.round(255 * alpha)));
+                            UiLabel.centered(g, badge, DesktopLabels.Style.STRONG, right-w/2, center, w,
+                                    ChatBubbleTheme.alphaBlend(0xffffffff, Math.round(255 * alpha)));
+                            previewWidth -= w + UiTokens.SM;
                         }
-
-                        if (unread) {
-                            int tipX = ComposerLayout.statusX(listWidth);
-                            int tipY = scrollY + (ComposerLayout.ROW - ComposerLayout.STATUS) / 2;
-                            drawTextureIconAlpha(g, iconTex("private_tip"), tipX, tipY, ComposerLayout.STATUS, alpha);
+                        if (latest != null) {
+                            String preview = ChatSidebar.preview(latest, rows.contacts());
+                            UiLabel.draw(g, preview, DesktopLabels.Style.META, nameX, center, previewWidth, muted, false);
                         }
                     }
                     scrollY += itemH + ComposerLayout.ROW_GAP;
@@ -863,6 +898,7 @@ public class ChatBubbleScreen extends ChatScreen {
 
     @Override
     public void tick() {
+        if (whisperPartner != null) ChatMessageStore.clearUnreadWhisper(whisperPartner);
         if (settingsOpenAt != 0 && !closing && Util.getMeasuringTimeMs() >= settingsOpenAt) {
             settingsOpenAt = 0;
             client.setScreen(new ChatBubbleConfigScreen(this));
@@ -1098,7 +1134,7 @@ public class ChatBubbleScreen extends ChatScreen {
             if (!text.isEmpty()) {
                 var phrases = new ArrayList<>(ChatBubbleClientSetup.config().quickChatPhrases());
                 phrases.add(text);
-                ChatBubbleClientSetup.saveConfig(ChatBubbleClientSetup.config().withQuickChatPhrases(phrases));
+                if (!ChatBubbleClientSetup.saveConfig(ChatBubbleClientSetup.config().withQuickChatPhrases(phrases))) return true;
                 quickChatInput.setText("");
             }
             return true;
@@ -1254,6 +1290,8 @@ public class ChatBubbleScreen extends ChatScreen {
             return true;
         }
         if (origX >= sidebarX + sidebarWidth() && dismissDrawer()) return true;
+        if (button == 0 && overSidebar && ChatSidebar.openProfileAt(this, rows, origX - sidebarX,
+                mouseY, sidebarPane.offset())) return true;
         if ((sidebarOpen || sidebarAnimating) && origX >= sidebarX && origX < sidebarX + ComposerLayout.RAIL) {
             if (button == 0) {
                 if (ComposerLayout.themeButton(height).contains(origX - sidebarX, mouseY)) {
@@ -1304,7 +1342,6 @@ public class ChatBubbleScreen extends ChatScreen {
              String name = rows.hit(mouseY, sidebarPane.offset());
              if (world || name != null) {
                  feedback.holdConversation(world ? "public" : "player:" + name, java.util.Objects.equals(name, whisperPartner));
-                 contacts = false;
                  switchConversation(name);
                  if (name != null) ChatMessageStore.clearUnreadWhisper(name);
                  sidebarSearchBox.setText("");
@@ -1620,12 +1657,11 @@ public class ChatBubbleScreen extends ChatScreen {
         if (button == 0 && visibleMessageAt(mouseX, mouseY)) {
             for (int[] r : bubbleRects) {
                 ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(r[4]);
-                if (msg == null || msg.isSystem() || !avatarVisibleAt(r[4])) continue;
-                int avatarX = r[5], avatarY = r[6];
-                if (mouseX >= avatarX && mouseX < avatarX + Appearance.avatarSize()
-                    && mouseY >= avatarY && mouseY < avatarY + Appearance.avatarSize()) {
+                if (msg == null || msg.isSystem()) continue;
+                if (BubbleLayout.hitsAvatar(r, mouseX, mouseY)) {
                     String mentionName = (msg.rawPlayerName() != null && !msg.rawPlayerName().isEmpty())
                         ? msg.rawPlayerName() : msg.senderName().getString();
+                    setFocused(chatField);
                     chatField.setText(chatField.getText() + "@" + mentionName + " ");
                     chatField.setCursorToEnd(false);
                     return true;
@@ -1639,10 +1675,7 @@ public class ChatBubbleScreen extends ChatScreen {
                 ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(r[4]);
                 if (msg == null || msg.isSystem() || msg.isOwn()) continue;
                 if (msg.rawPlayerName() == null || msg.rawPlayerName().isEmpty()) continue;
-                if (!avatarVisibleAt(r[4])) continue;
-                int avatarX = r[5], avatarY = r[6];
-                if (mouseX >= avatarX && mouseX < avatarX + Appearance.avatarSize()
-                    && mouseY >= avatarY && mouseY < avatarY + Appearance.avatarSize()) {
+                if (BubbleLayout.hitsAvatar(r, mouseX, mouseY)) {
                     contextAvatarIndex = r[4];
                     openContext(true); contextAvatarX = (int) mouseX; contextAvatarY = (int) mouseY;
                     return true;
@@ -1776,7 +1809,7 @@ public class ChatBubbleScreen extends ChatScreen {
             resizingList = false;
             setDragging(false);
             if (listWidth != resizeWidth) {
-                ChatBubbleClientSetup.saveConfig(ChatBubbleClientSetup.config().withSidebarWidth(listWidth));
+                if (!ChatBubbleClientSetup.saveConfig(ChatBubbleClientSetup.config().withSidebarWidth(listWidth))) rebuildLayout();
             }
             return true;
         }
@@ -1788,10 +1821,8 @@ public class ChatBubbleScreen extends ChatScreen {
             if (!textSelection.didMove()) {
                 double mx = mouseX;
                 if (isPanelSliding()) mx -= currentPanelOffset();
-                var hit = findTextSpanAt(mx, mouseY);
                 var style = getHoveredStyle(mx, mouseY);
                 if (style != null && style.getClickEvent() != null) executeClickAction(mx, mouseY);
-                else if (hit != null && mouseY < messageBottom()) chooseReply(hit.messageIndex());
                 textSelection.clear();
             }
             return true;
@@ -1930,7 +1961,7 @@ public class ChatBubbleScreen extends ChatScreen {
     private void handleContextClick(int mx, int my) {
         int menuH = CTX_ITEM_H * 2 + UiTokens.MESSAGE_MENU_GAP;
         int menuX = ComposerLayout.menuLeft(contextX, panelX, panelW, contextWidth);
-        int menuY = ComposerLayout.menuTop(contextY, menuH, msgTop, height);
+        int menuY = ComposerLayout.menuTop(contextY, menuH, messageTrackTop, messageBottom());
         if (mx >= menuX && mx < menuX + contextWidth) {
             if (my >= menuY && my < menuY + CTX_ITEM_H) {
                 ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(contextMsgIndex);
@@ -1945,7 +1976,7 @@ public class ChatBubbleScreen extends ChatScreen {
     private void handleAvatarContextClick(int mx, int my) {
         int menuH = CTX_ITEM_H * 4 + 3 * UiTokens.AVATAR_MENU_GAP;
         int menuX = ComposerLayout.menuLeft(contextAvatarX, panelX, panelW, contextWidth);
-        int menuY = ComposerLayout.menuTop(contextAvatarY, menuH, msgTop, height);
+        int menuY = ComposerLayout.menuTop(contextAvatarY, menuH, messageTrackTop, messageBottom());
         if (mx >= menuX && mx < menuX + contextWidth) {
             ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(contextAvatarIndex);
             String name = msg != null ? msg.rawPlayerName() : null;
@@ -1983,7 +2014,7 @@ public class ChatBubbleScreen extends ChatScreen {
         } else {
             blocked.add(target.trim());
         }
-        ChatBubbleClientSetup.saveConfig(ChatBubbleClientSetup.config().withBlockedPlayers(blocked));
+        if (!ChatBubbleClientSetup.saveConfig(ChatBubbleClientSetup.config().withBlockedPlayers(blocked))) return;
         ChatMessageStore.purgeBlocked(blocked);
         ChatMessageStore.debugLog(() -> "[e33chat] Block list updated | name='" + target + "' | blocked=" + nowBlocked);
     }
@@ -1992,6 +2023,7 @@ public class ChatBubbleScreen extends ChatScreen {
     public void render(DrawContext g, int mouseX, int mouseY, float delta) {
         var glassBefore = com.niuqu.e33chat.ChatBubbleClientSetup.config().layers().enter();
         var previous = viewport.enter();
+        boolean blend = ColoredTextureRenderer.beginInterface();
         g.getMatrices().push();
         try {
             g.getMatrices().scale(viewport.poseScale(), viewport.poseScale(), 1f);
@@ -2001,6 +2033,7 @@ public class ChatBubbleScreen extends ChatScreen {
             if (preview.active()) renderPreview(g);
         } finally {
             g.getMatrices().pop();
+            ColoredTextureRenderer.endInterface(blend);
             UiViewport.restore(previous);
             GlassMode.restore(glassBefore);
         }
@@ -2042,32 +2075,33 @@ public class ChatBubbleScreen extends ChatScreen {
         var body = composer().conversation(height);
         com.niuqu.e33chat.render.PanelBackground.ensureLoaded();
         float wallpaperAlpha = sideAlpha * ChatBubbleClientSetup.config().panelBgOpacity() / 100f;
-        // Sample the world and wallpaper once, before either pane or any of its edges.
         int left = docked ? shellLeft - ComposerLayout.RAIL : panelX;
         int right = panelX + panelW;
         if (!docked && (sidebarOpen || sidebarAnimating)) {
             right = Math.max(right, paintedSidebarX - panelOffset + sidebarWidth());
         }
-        boolean wallpaper = wallpaperAlpha > .003f && com.niuqu.e33chat.render.PanelBackground.available();
-        int visibleWidth = panelOffset + right;
-        if (ChatBubbleClientSetup.config().blurEnabled() && visibleWidth > 0) {
-            g.draw();
-            BlurRenderer.blurPanel(visibleWidth, height);
-        }
-        // The wallpaper belongs above the blurred world layer. Drawing it before Kawase
-        // would make its pixels part of the blur source and make opacity look like haze.
-        if (wallpaper) com.niuqu.e33chat.render.PanelBackground.draw(g, left, 0, right - left, height, wallpaperAlpha);
-
-        int shell = ChatBubbleTheme.alphaBlend(c().sidebarBg(), Math.round(glass.chromeAlpha() * sideAlpha));
-        RoundRectRenderer.rect(g, shellLeft, 0, panelX + panelW, body.y(), shell);
-        RoundRectRenderer.rect(g, shellLeft, body.y(), body.x(), height, shell);
-        RoundRectRenderer.rect(g, body.x() + body.w(), body.y(), panelX + panelW, height, shell);
-        RoundRectRenderer.rect(g, body.x(), body.y() + body.h(), body.x() + body.w(), height, shell);
-        var panelTexture = UiTextureManager.rl(UiElement.PANEL_BG);
-        if (ColoredTextureRenderer.overridden(panelTexture)) {
-            ColoredTextureRenderer.drawWithAlpha(g, panelTexture, body.x(), body.y(), body.w(), body.h(), panelOpacity);
+        boolean wallpaper = com.niuqu.e33chat.render.PanelBackground.available();
+        if (wallpaper) {
+            // Blend the image only against the theme base, never the world or a second tint.
+            RoundRectRenderer.rect(g, left, 0, right, height, ChatBubbleTheme.alphaBlend(c().panelBg(), Math.round(255 * sideAlpha)));
+            com.niuqu.e33chat.render.PanelBackground.draw(g, left, 0, right - left, height, wallpaperAlpha);
         } else {
-            RoundRectRenderer.conversation(g, body, ChatBubbleTheme.fade(c().panelBg(), panelOpacity), shell);
+            int visibleWidth = panelOffset + right;
+            if (ChatBubbleClientSetup.config().blurEnabled() && visibleWidth > 0) {
+                g.draw();
+                BlurRenderer.blurPanel(visibleWidth, height);
+            }
+            int shell = ChatBubbleTheme.alphaBlend(c().sidebarBg(), Math.round(glass.chromeAlpha() * sideAlpha));
+            RoundRectRenderer.rect(g, shellLeft, 0, panelX + panelW, body.y(), shell);
+            RoundRectRenderer.rect(g, shellLeft, body.y(), body.x(), height, shell);
+            RoundRectRenderer.rect(g, body.x() + body.w(), body.y(), panelX + panelW, height, shell);
+            RoundRectRenderer.rect(g, body.x(), body.y() + body.h(), body.x() + body.w(), height, shell);
+            var panelTexture = UiTextureManager.rl(UiElement.PANEL_BG);
+            if (ColoredTextureRenderer.overridden(panelTexture)) {
+                ColoredTextureRenderer.drawWithAlpha(g, panelTexture, body.x(), body.y(), body.w(), body.h(), panelOpacity);
+            } else {
+                RoundRectRenderer.conversation(g, body, ChatBubbleTheme.fade(c().panelBg(), panelOpacity), shell);
+            }
         }
         if (docked) RoundRectRenderer.fill(g, left, 0, shellLeft, height, 0,
                 ChatBubbleTheme.alphaBlend(c().railBg(), (int)(255 * glass.rail() * sideAlpha)));
@@ -2096,14 +2130,17 @@ public class ChatBubbleScreen extends ChatScreen {
 
         g.getMatrices().translate(0, 0, 50);
         renderNotificationBar(g, covered ? -10000 : mouseX, covered ? -10000 : mouseY);
-        renderPopupWithAnim(g, contextPose, mouseX, mouseY, (alpha, px, py) -> {
-            renderContextMenu(g, px, py);
-            renderAvatarContextMenu(g, px, py);
-        });
         renderToast(g);
         renderBottomBar(g, mouseX, mouseY, getBarAlpha());
         renderChoices(g, mouseX, mouseY);
         renderMentionPopup(g, mouseX, mouseY);
+        g.getMatrices().push();
+        g.getMatrices().translate(0, 0, 20);
+        renderPopupWithAnim(g, contextPose, mouseX, mouseY, (alpha, px, py) -> {
+            renderContextMenu(g, px, py);
+            renderAvatarContextMenu(g, px, py);
+        });
+        g.getMatrices().pop();
         // Composer popups sit above messages but below the narrow-screen drawer (z=100).
         g.getMatrices().push();
         g.getMatrices().translate(0, 0, 25);
@@ -2139,7 +2176,7 @@ public class ChatBubbleScreen extends ChatScreen {
         g.getMatrices().pop();
 
         g.getMatrices().push();
-        chatField.setX(inputX + panelOffset);
+        if (!IMBlockerCompat.active(chatField)) chatField.setX(inputX + panelOffset);
         g.getMatrices().translate(0, 0, 55);
         drawEditor(g);
         g.getMatrices().pop();
@@ -2321,22 +2358,14 @@ public class ChatBubbleScreen extends ChatScreen {
             renderTabStrip(g, mouseX, mouseY, msgTop);
         }
         if (messages.isEmpty()) {
+            messageLayout.invalidate();
             readingAnchor.reset();
             scrollOffset = maxScroll = messageTotalH = 0;
             scrollAnimActive = scrollbarDragging = false;
             return;
         }
 
-        int indicatorH = 0;
-        if (whisperPartner != null) {
-            indicatorH = 14;
-            int indY = msgTop + tabStripH;
-            ColoredTextureRenderer.drawWithAlpha(g, UiTextureManager.rl(UiElement.WHISPER_BAR), panelX + ComposerLayout.GUTTER, indY, panelW - 2 * ComposerLayout.GUTTER, indicatorH, getAnimProgress());
-            String modeText = Text.translatable("e33chat.whisper.mode").getString() + ": " + whisperPartner;
-            UiLabel.centered(g, modeText, DesktopLabels.Style.BODY, panelX+panelW/2, indY+indicatorH/2, panelW-UiTokens.XL, c().textPrimary());
-        }
-
-        int effectiveMsgTop = msgTop + indicatorH + tabStripH;
+        int effectiveMsgTop = msgTop + tabStripH;
         int effectiveMsgBottom = messageBottom();
         effectiveMsgTop = com.niuqu.e33chat.chat.notification.MentionNotificationBanner.INSTANCE
                 .messageStart(this, width, effectiveMsgTop, effectiveMsgBottom);
@@ -2347,26 +2376,16 @@ public class ChatBubbleScreen extends ChatScreen {
         int separatorMinutes = ChatBubbleClientSetup.config().timeSeparatorMinutes();
         int messageGap = Appearance.messageGap();
         boolean hideRepeated = Boolean.TRUE.equals(ChatBubbleClientSetup.config().hideRepeatedAvatars());
-        long lastKey = Long.MIN_VALUE;
-        ChatMessageStore.ChatMessage prevMsg = null;
-        int totalH = 0;
-        for (var msg : messages) {
-            if (!msg.isSystem()) {
-                long key = MessageHeights.timeBucket(msg.time(), separatorMinutes);
-                if (key != lastKey) {
-                    lastKey = key;
-                    totalH += TIME_SEP_H + messageGap;
-                    prevMsg = null;
-                }
-            }
-            boolean grouped = hideRepeated
-                && MessageGrouping.isSameGroup(prevMsg, msg);
-            if (prevMsg != null) totalH += grouped ? MessageGrouping.groupedGap(messageGap) : messageGap;
-            readingAnchor.measure(msg, totalH);
-            totalH += getMsgHeight(msg) - (grouped ? NAME_H : 0);
-            prevMsg = msg;
-        }
-        totalH += messageGap;
+        int totalH = messageLayout.measure(messages, ChatMessageStore.getMessages(), messageGap, separatorMinutes,
+                hideRepeated, MessageGrouping.groupedGap(messageGap), NAME_H, TIME_SEP_H,
+                msg -> msg.isSystem() ? Long.MIN_VALUE : MessageHeights.timeBucket(msg.time(), separatorMinutes),
+                MessageGrouping::isSameGroup, msg -> {
+                    Integer cached = msgHeightCache.get(msg);
+                    return cached != null ? cached : messages.size() <= 128 ? getMsgHeight(msg) : BubbleLayout.NAME_HEIGHT + 18;
+                });
+        // Clip at the input surface. Leave room to scroll the last line clear of the floating tools.
+        totalH += ComposerLayout.BUTTON + ComposerLayout.GAP;
+        readingAnchor.measure(messageLayout);
         int prevMaxScroll = maxScroll;
         maxScroll = Math.max(0, totalH - areaH);
         this.messageTotalH = totalH;
@@ -2419,83 +2438,64 @@ public class ChatBubbleScreen extends ChatScreen {
         }
         readingAnchor.reset();
         scrollOffset = MathHelper.clamp(scrollOffset, 0, maxScroll);
+        int corrected = messageLayout.refine(scrollOffset, areaH, maxScroll, NAME_H, this::getMsgHeight);
+        messageTotalH = messageLayout.totalHeight() + ComposerLayout.BUTTON + ComposerLayout.GAP;
+        int previousLimit = maxScroll;
+        maxScroll = Math.max(0, messageTotalH - areaH);
+        if (scrollAnimActive) {
+            scrollAnimFrom += corrected - scrollOffset;
+            scrollAnimTo = scrollAnimTo >= previousLimit ? maxScroll : scrollAnimTo + corrected - scrollOffset;
+        }
+        scrollOffset = Math.max(0, Math.min(corrected, maxScroll));
 
         RoundRectRenderer.clip(g, panelX + ComposerLayout.GUTTER, effectiveMsgTop, panelX + panelW - ComposerLayout.GUTTER, effectiveMsgBottom);
         if (maxScroll > 0) g.draw();
         var edges = com.niuqu.e33chat.render.ScrollEdgeFade.capture(scrollOffset, maxScroll, viewport.pixels());
 
-        List<ChatMessageStore.ChatMessage> fullList = ChatMessageStore.getMessages();
         long frameTime = System.currentTimeMillis();
         AnimationStyle messageStyle = ChatBubbleClientSetup.config().animationEnabled() ? AnimationStyle.parse(ChatBubbleClientSetup.config().messageAnimStyle()) : AnimationStyle.NONE;
-        int fullIdx = 0;
-        while (fullIdx < fullList.size() && fullList.get(fullIdx) != messages.get(0)) fullIdx++;
-
-        int contentY = 0;
-        lastKey = Long.MIN_VALUE;
-        ChatMessageStore.ChatMessage prevRenderMsg = null;
-        for (int i = 0; i < messages.size(); i++) {
+        if (messageStyle == AnimationStyle.FADE) messageStyle = AnimationStyle.SLIDE;
+        for (int i = messageLayout.first(scrollOffset); i < messages.size(); i++) {
             var msg = messages.get(i);
-            while (fullIdx < fullList.size() && fullList.get(fullIdx) != msg) fullIdx++;
-
-            if (!msg.isSystem()) {
-                long key = MessageHeights.timeBucket(msg.time(), separatorMinutes);
-                if (key != lastKey) {
-                    lastKey = key;
-                    int ssy = effectiveMsgTop + contentY - scrollOffset;
-                    if (ssy + TIME_SEP_H > effectiveMsgTop && ssy < effectiveMsgBottom)
-                        renderTimeSeparator(g, msg.time(), ssy);
-                    contentY += TIME_SEP_H + messageGap;
-                    prevRenderMsg = null;
-                }
+            int separator = messageLayout.separator(i);
+            if (separator >= 0) {
+                int sy = effectiveMsgTop + separator - scrollOffset;
+                if (sy + TIME_SEP_H > effectiveMsgTop && sy < effectiveMsgBottom)
+                    renderTimeSeparator(g, msg.time(), sy);
             }
-
-            // showAvatar 必须用“上一条消息”比较；先赋值 prevRenderMsg 再比会恒自比（2.3.16 回归）。
-            // showAvatar=false 即紧凑分组（2.4.6）：无头像/名字行，高度减 NAME_H，间距收紧
-            boolean showAvatar = !(hideRepeated
-                && MessageGrouping.isSameGroup(prevRenderMsg, msg));
-            boolean grouped = !showAvatar;
-            int h = getMsgHeight(msg) - (grouped ? NAME_H : 0);
-            if (prevRenderMsg != null) {
-                contentY += grouped ? MessageGrouping.groupedGap(messageGap) : messageGap;
-            }
-            int screenY = effectiveMsgTop + contentY - scrollOffset;
-            contentY += h;
-            prevRenderMsg = msg;
-
+            int screenY = effectiveMsgTop + messageLayout.top(i) - scrollOffset;
             if (screenY >= effectiveMsgBottom) break;
-            if (screenY + h <= effectiveMsgTop) { fullIdx++; continue; }
-            readingAnchor.record(msg, contentY - h, scrollOffset);
-
-            // New-message enter animation, staggered 40ms per message from the
-            // tail (250ms window, keyed on msg.time()).
-            // SLIDE: slide in horizontally — own bubbles from right to left,
-            // others from left to right — plus fade. FADE: pure fade, no
-            // displacement. ZOOM: scale in around the bubble center with overshoot.
-            int tail = messages.size() - 1 - i;
-            long age = frameTime - msg.time() - tail * (long) UiFeedback.STAGGER_MS;
-            var motion = UiFeedback.message(messageStyle, age, msg.isOwn());
+            int fullIdx = messageLayout.index(i);
+            boolean grouped = messageLayout.grouped(i);
+            readingAnchor.record(msg, messageLayout.top(i), scrollOffset);
+            var motion = feedback.entrance(msg, msg.time(), frameTime, msg.isOwn(), msg.isSystem(), messageStyle);
             boolean transform = motion.offset() != 0 || motion.scale() != 1f;
             if (transform) {
                 g.getMatrices().push();
                 g.getMatrices().translate(motion.offset(), 0, 0);
             }
+            float pivotX = 0;
+            int pivotY = screenY + (grouped ? 0 : NAME_H);
             if (motion.scale() != 1f) {
                 int maxWidth = panelW - Appearance.avatarSize() - PAD * 2 - UiTokens.BUBBLE_PAD_X * 2 - UiTokens.FRAME;
                 int wrapWidth = Appearance.bubbleWrapWidth(maxWidth, textRenderer.fontHeight);
                 int textWidth = 0;
                 for (var line : wrapContent(msg.content(), wrapWidth)) textWidth = Math.max(textWidth, BodyText.width(line, textRenderer));
                 int bubbleWidth = (int) ((textWidth + UiTokens.BUBBLE_PAD_X * 2) * Appearance.bubbleScale(textRenderer.fontHeight));
-                float inset = PAD + Appearance.avatarSize() + UiTokens.AVATAR_GAP + bubbleWidth / 2f;
-                float pivotX = panelX + (msg.isOwn() ? panelW - inset : inset);
-                int pivotY = screenY + (grouped ? 0 : NAME_H);
+                float inset = PAD + Appearance.avatarSize() + BubbleLayout.AVATAR_GAP + bubbleWidth / 2f;
+                pivotX = panelX + (msg.isOwn() ? panelW - inset : inset);
                 g.getMatrices().translate(pivotX, pivotY, 0);
                 g.getMatrices().scale(motion.scale(), motion.scale(), 1);
                 g.getMatrices().translate(-pivotX, -pivotY, 0);
             }
-            renderBubble(g, msg, fullIdx, screenY, mouseX - motion.offset(), mouseY, motion.alpha(), showAvatar,
+            int before = bubbleRects.size();
+            renderBubble(g, msg, fullIdx, screenY, mouseX - motion.offset(), mouseY, motion.alpha(), !grouped, messageLayout.grouped(i + 1),
                 i == searchHighlightIndex);
+            if (bubbleRects.size() > before) {
+                BubbleLayout.position(bubbleRects.get(before), grouped, Appearance.avatarSize(),
+                        motion.offset(), motion.scale(), pivotX, pivotY);
+            }
             if (transform) g.getMatrices().pop();
-            fullIdx++;
         }
         if (edges != null) {
             g.draw();
@@ -2723,13 +2723,6 @@ public class ChatBubbleScreen extends ChatScreen {
     private int currentPanelOffset() { return painted.offset(); }
 
     /** Grouped (compact) messages draw no avatar — skip its hit-test region too. */
-    private boolean avatarVisibleAt(int index) {
-        var cfg = ChatBubbleClientSetup.config();
-        if (!(cfg.hideRepeatedAvatars() != null && cfg.hideRepeatedAvatars())) return true;
-        ChatMessageStore.ChatMessage msg = ChatMessageStore.getMessageAt(index);
-        ChatMessageStore.ChatMessage prev = ChatMessageStore.getMessageAt(index - 1);
-        return !MessageGrouping.isSameGroup(prev, msg);
-    }
 
     private int getMsgHeight(ChatMessageStore.ChatMessage msg) {
         Integer cached = msgHeightCache.get(msg);
@@ -2741,7 +2734,7 @@ public class ChatBubbleScreen extends ChatScreen {
         } else {
             int bubbleMaxW = panelW - Appearance.avatarSize() - PAD * 2 - BUBBLE_PAD_X * 2 - UiTokens.FRAME;
             BracketCodec.ParseResult parsed = parseImages(msg);
-            if (parsed.images().size() == 1
+            if (msg.replyContent() == null && parsed.images().size() == 1
                     && parsed.images().stream().allMatch(BracketCodec.ImageRef::emote)
                     && parsed.textWithoutImages().getString().isBlank()) {
                 h = NAME_H + textRenderer.fontHeight + UiTokens.XS + EMOTE_MAX_SIZE + UiTokens.XS;
@@ -2761,7 +2754,7 @@ public class ChatBubbleScreen extends ChatScreen {
             float s = Appearance.bubbleScale(textRenderer.fontHeight);
             List<OrderedText> lines = wrapContent(parsed.textWithoutImages(), Appearance.bubbleWrapWidth(bubbleMaxW, textRenderer.fontHeight));
             double contentH = lines.size() * textRenderer.fontHeight + BUBBLE_PAD_Y * 2;
-            int replyH = msg.replyContent() == null ? 0 : UiTokens.TIGHT + UiTokens.quoteHeight(textRenderer.fontHeight, s);
+            int replyH = msg.replyContent() == null ? 0 : UiTokens.HAIRLINE + UiTokens.quoteHeight(textRenderer.fontHeight, s);
             h = NAME_H + (int) (contentH * s) + replyH;
         }
         msgHeightCache.put(msg, h);
@@ -2814,11 +2807,12 @@ public class ChatBubbleScreen extends ChatScreen {
 
     /** Height in px for one bubble-less image (state-dependent, panel-clamped, never upscaled). */
     private int imageEdgeHeight(String url, String nameHint, boolean emote) {
-        int maxW = emote ? EMOTE_MAX_SIZE : Math.max(1, panelW - Appearance.avatarSize() - PAD * 2 - UiTokens.FRAME);
+        int maxW = emote ? EMOTE_MAX_SIZE : BubbleLayout.imageLimit(panelW - Appearance.avatarSize() - PAD * 2 - UiTokens.FRAME);
+        int maxH = emote ? EMOTE_MAX_SIZE : BubbleLayout.IMAGE_HEIGHT;
         var animated = com.niuqu.e33chat.image.AnimatedImageLoader.peek(url, nameHint);
         if (animated != null && animated.ready() && animated.width() > 0 && animated.height() > 0) {
             float ratio = Math.min((float) maxW / animated.width(),
-                (float) maxW / animated.height());
+                (float) maxH / animated.height());
             ratio = Math.min(1f, ratio);
             return Math.max(1, (int) (animated.height() * ratio));
         }
@@ -2826,14 +2820,14 @@ public class ChatBubbleScreen extends ChatScreen {
         if (entry != null && entry.state() == ImageEntry.State.LOADED
                 && entry.width() > 0 && entry.height() > 0) {
             float ratio = Math.min((float) maxW / entry.width(),
-                (float) maxW / entry.height());
+                (float) maxH / entry.height());
             ratio = Math.min(1f, ratio);
             return Math.max(1, (int) (entry.height() * ratio));
         }
-        return maxW;
+        return maxH;
     }
 
-    private void renderBubble(DrawContext g, ChatMessageStore.ChatMessage msg, int index, int baseY, int mouseX, int mouseY, float alpha, boolean showAvatar, boolean searchHit) {
+    private void renderBubble(DrawContext g, ChatMessageStore.ChatMessage msg, int index, int baseY, int mouseX, int mouseY, float alpha, boolean showAvatar, boolean groupedNext, boolean searchHit) {
         if (msg.isSystem()) {
             List<OrderedText> lines = wrapContent(msg.content(), panelW - PAD * 2 - UiTokens.MESSAGE_RESERVE);
             int yy = baseY + UiTokens.XS;
@@ -2854,14 +2848,13 @@ public class ChatBubbleScreen extends ChatScreen {
         BracketCodec.ParseResult parsed = parseImages(msg);
 
         // E33Emote-only messages render bubble-less: max 64px, aligned by direction (QQ style).
-        if (parsed.images().size() == 1
+        if (msg.replyContent() == null && parsed.images().size() == 1
                 && parsed.images().stream().allMatch(BracketCodec.ImageRef::emote)
                 && parsed.textWithoutImages().getString().isBlank()) {
             renderEmoteMessage(g, msg, index, baseY, own, alpha, showAvatar);
             return;
         }
 
-        List<OrderedText> lines = wrapContent(parsed.textWithoutImages(), bubbleMaxW);
 
         // Any message carrying images renders bubble-less too (320px long-edge,
         // aspect preserved, stacked vertically, direction-aligned).
@@ -2873,7 +2866,7 @@ public class ChatBubbleScreen extends ChatScreen {
         // Bubble path only: re-wrap at the scaled width so bigger bubbles fit fewer
         // characters per line (bubble-less emote/image paths above keep the unscaled lines).
         float s = Appearance.bubbleScale(textRenderer.fontHeight);
-        lines = wrapContent(parsed.textWithoutImages(), Appearance.bubbleWrapWidth(bubbleMaxW, textRenderer.fontHeight));
+        List<OrderedText> lines = wrapContent(parsed.textWithoutImages(), Appearance.bubbleWrapWidth(bubbleMaxW, textRenderer.fontHeight));
         int textW = 0;
         for (var line : lines) textW = Math.max(textW, BodyText.width(line, textRenderer));
         int bubbleW = (int) ((textW + BUBBLE_PAD_X * 2) * s);
@@ -2882,10 +2875,10 @@ public class ChatBubbleScreen extends ChatScreen {
         int avatarX, bubbleX;
         if (own) {
             avatarX = panelX + panelW - PAD - Appearance.avatarSize();
-            bubbleX = avatarX - UiTokens.AVATAR_GAP - bubbleW;
+            bubbleX = avatarX - BubbleLayout.AVATAR_GAP - bubbleW;
         } else {
             avatarX = panelX + PAD;
-            bubbleX = avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP;
+            bubbleX = avatarX + Appearance.avatarSize() + BubbleLayout.AVATAR_GAP;
         }
 
         int nameY = baseY;
@@ -2904,7 +2897,8 @@ public class ChatBubbleScreen extends ChatScreen {
                 index, 0, TextSpan.KIND_NAME, 1f, c().panelBg(), textSelection, false);
         }
 
-        int bubbleY = baseY + (showAvatar ? NAME_H : 0);
+        int quoteTop = baseY + (showAvatar ? NAME_H - (msg.replyContent() == null ? 0 : UiTokens.HAIRLINE) : 0);
+        int bubbleY = quoteTop + (msg.replyContent() == null ? 0 : UiTokens.HAIRLINE + UiTokens.quoteHeight(textRenderer.fontHeight, s));
         int avatarY = baseY;
 
         int bg = own
@@ -2918,8 +2912,9 @@ public class ChatBubbleScreen extends ChatScreen {
         // 坐标已含 bubble_size 缩放，圆角半径同样按比例缩放，否则放大后圆角相对变小
         if (index == (replyMessage != null ? replyTargetIndex : (searchHit ? index : -1)))
             bg = UiFeedback.tint(bg, c().focusRing(), .25f);
-        RoundRectRenderer.circular(g, bubbleX, bubbleY, bubbleX + bubbleW, bubbleY + bubbleH,
-            ChatBubbleClientSetup.config().bubbleCornerRadius() * s, ChatBubbleTheme.alphaBlend(bg, (int)(255 * alpha)));
+        RoundRectRenderer.bubble(g, bubbleX, bubbleY, bubbleX + bubbleW, bubbleY + bubbleH,
+            ChatBubbleClientSetup.config().bubbleCornerRadius() * s, ChatBubbleTheme.alphaBlend(bg, (int)(255 * alpha)),
+            BubbleLayout.mode(own, !showAvatar, groupedNext, ChatBubbleClientSetup.config().bubbleCornerRadius()));
 
         Style fbP = findRootClickStyle(msg.content());
         int fgA = ChatBubbleTheme.alphaBlend(fg, (int)(255 * alpha));
@@ -2936,7 +2931,7 @@ public class ChatBubbleScreen extends ChatScreen {
             g.getMatrices().translate(textSX, textSY, 0);
             if (s != 1f) g.getMatrices().scale(s, s, 1f);
             renderLineWithClicks(g, lines.get(li), 0, 0, fgA, fbP,
-                index, li, TextSpan.KIND_CONTENT, s, bg, textSelection);
+                index, li, TextSpan.KIND_CONTENT, s, bg, textSelection, true, false);
             g.getMatrices().pop();
             for (int i = beforeLine; i < clickableSpans.size(); i++) {
                 ClickableSpan sp = clickableSpans.get(i);
@@ -2982,13 +2977,13 @@ public class ChatBubbleScreen extends ChatScreen {
             int quoteTextW = (int)(BodyText.width(quoteDisplay, textRenderer) * s);
             int quoteW = Math.min(quoteTextW + (int)(UiTokens.QUOTE_RESERVE * s), quoteMaxW);
             int quoteH = UiTokens.quoteHeight(textRenderer.fontHeight, s);
-            int quoteY = bubbleY + bubbleH + UiTokens.TIGHT;
+            int quoteY = quoteTop;
             int quoteX;
             if (own) { quoteX = bubbleX + bubbleW - quoteW; } else { quoteX = bubbleX; }
             if (quoteX < panelX + PAD) quoteX = panelX + PAD;
             if (quoteX + quoteW > panelX + panelW - PAD) quoteW = panelX + panelW - PAD - quoteX;
             // 引用块：SDF 圆角（随 bubble_size 缩放）
-            RoundRectRenderer.circular(g, quoteX, quoteY, quoteX + quoteW, quoteY + quoteH, ChatBubbleClientSetup.config().bubbleCornerRadius() * s, ChatBubbleTheme.alphaBlend(c().quoteBg(), (int)(255 * alpha)));
+            RoundRectRenderer.inset(g, quoteX, quoteY, quoteX + quoteW, quoteY + quoteH, ChatBubbleClientSetup.config().bubbleCornerRadius() * s, ChatBubbleTheme.alphaBlend(c().quoteBg(), (int)(255 * alpha)));
             RoundRectRenderer.reply(g, quoteX + (int)(UiTokens.TIGHT*s), quoteY + (int)(UiTokens.XS*s) + (Math.max(1,(int)(UiTokens.QUOTE_ICON*s)))/2, (Math.max(1,(int)(UiTokens.QUOTE_ICON*s)))+UiTokens.XS, ChatBubbleTheme.alphaBlend(c().textSecondary(), (int)(255 * alpha)));
             int beforeText = textSpans.size();
             g.getMatrices().push();
@@ -3008,7 +3003,7 @@ public class ChatBubbleScreen extends ChatScreen {
             }
         }
 
-        bubbleRects.add(new int[]{bubbleX, bubbleY, bubbleW, bubbleH, index, avatarX, baseY});
+        bubbleRects.add(new int[]{bubbleX, bubbleY, bubbleW, bubbleH, index, avatarX, baseY, 0});
 
 
     }
@@ -3024,7 +3019,7 @@ public class ChatBubbleScreen extends ChatScreen {
             OrderedText nameSeq = names.size() == 1 ? names.get(0)
                 : BodyText.quote(msg.senderName().getString(), textRenderer, maxNameW);
             int nameW = BodyText.width(nameSeq, textRenderer);
-            int startX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - nameW) : (avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP);
+            int startX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - nameW) : (avatarX + Appearance.avatarSize() + BubbleLayout.AVATAR_GAP);
             int nameY = baseY;
             renderLineWithClicks(g, nameSeq, startX, nameY,
                 ChatBubbleTheme.alphaBlend(c().textPrimary(), (int) (255 * alpha)), null,
@@ -3036,6 +3031,22 @@ public class ChatBubbleScreen extends ChatScreen {
         if (showAvatar) drawPlayerHead(g, skin, avatarX, baseY, Appearance.avatarSize(), Appearance.avatarSize() + UiTokens.XS, alpha);
 
         int y = baseY + (showAvatar ? NAME_H : 0);
+        if (msg.replyContent() != null) {
+            int quoteMaxW = panelW - PAD * 2 - Appearance.avatarSize() - UiTokens.MARGIN;
+            String quoteText = msg.replySender() + ": " + msg.replyContent();
+            var quoteDisplay = BodyText.quote(quoteText, textRenderer, quoteMaxW - UiTokens.QUOTE_RESERVE);
+            int quoteW = Math.min(BodyText.width(quoteDisplay, textRenderer) + UiTokens.QUOTE_RESERVE, quoteMaxW);
+            int quoteX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - quoteW) : (avatarX + Appearance.avatarSize() + BubbleLayout.AVATAR_GAP);
+            if (quoteX < panelX + PAD) quoteX = panelX + PAD;
+            if (quoteX + quoteW > panelX + panelW - PAD) quoteW = panelX + panelW - PAD - quoteX;
+            RoundRectRenderer.fill(g, quoteX, y, quoteX + quoteW, y + textRenderer.fontHeight + UiTokens.SM, ChatBubbleClientSetup.config().bubbleCornerRadius(),
+                ChatBubbleTheme.alphaBlend(c().quoteBg(), (int) (255 * alpha)));
+            RoundRectRenderer.reply(g, quoteX + UiTokens.TIGHT, y + UiTokens.XS + (UiTokens.QUOTE_ICON)/2, (UiTokens.QUOTE_ICON)+UiTokens.XS, ChatBubbleTheme.alphaBlend(c().textSecondary(), (int)(255 * alpha)));
+            renderLineWithClicks(g, quoteDisplay,
+                quoteX + UiTokens.QUOTE_LABEL, y + UiTokens.XS, ChatBubbleTheme.alphaBlend(c().textSecondary(), (int) (255 * alpha)),
+                null, index, 0, TextSpan.KIND_QUOTE, 1f, c().quoteBg(), textSelection);
+            y += textRenderer.fontHeight + UiTokens.QUOTE_EXTRA;
+        }
         int contentWidth = 0;
         int lineOffset = 0;
         for (int part = 0; part < parsed.blocks().size(); part++) {
@@ -3043,7 +3054,7 @@ public class ChatBubbleScreen extends ChatScreen {
             List<OrderedText> lines = block.getString().isEmpty() ? List.of() : wrapContent(block, bubbleMaxW);
             int maxTextW = 0;
             for (var line : lines) maxTextW = Math.max(maxTextW, BodyText.width(line, textRenderer));
-            int textX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - maxTextW) : (avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP);
+            int textX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - maxTextW) : (avatarX + Appearance.avatarSize() + BubbleLayout.AVATAR_GAP);
 
             if (!lines.isEmpty()) {
                 int fg = own
@@ -3060,13 +3071,14 @@ public class ChatBubbleScreen extends ChatScreen {
             lineOffset += lines.size();
             if (part == parsed.images().size()) break;
             var ref = parsed.images().get(part);
-            int maxImgW = ref.emote() ? EMOTE_MAX_SIZE : Math.max(1, panelW - Appearance.avatarSize() - PAD * 2 - UiTokens.FRAME);
-            int w = maxImgW, h = maxImgW;
+            int maxImgW = ref.emote() ? EMOTE_MAX_SIZE : BubbleLayout.imageLimit(panelW - Appearance.avatarSize() - PAD * 2 - UiTokens.FRAME);
+            int maxImgH = ref.emote() ? EMOTE_MAX_SIZE : BubbleLayout.IMAGE_HEIGHT;
+            int w = maxImgW, h = maxImgH;
             var animated = animatedEntry(ref.url(), ref.name());
             var animatedFrame = animatedTex(animated);
             if (animatedFrame != null && animatedFrame.width() > 0 && animatedFrame.height() > 0) {
                 float ratio = Math.min((float) maxImgW / animatedFrame.width(),
-                    (float) maxImgW / animatedFrame.height());
+                    (float) maxImgH / animatedFrame.height());
                 ratio = Math.min(1f, ratio);
                 w = Math.max(1, (int) (animatedFrame.width() * ratio));
                 h = Math.max(1, (int) (animatedFrame.height() * ratio));
@@ -3075,14 +3087,14 @@ public class ChatBubbleScreen extends ChatScreen {
                 if (entry != null && entry.state() == ImageEntry.State.LOADED
                         && entry.width() > 0 && entry.height() > 0) {
                     float ratio = Math.min((float) maxImgW / entry.width(),
-                        (float) maxImgW / entry.height());
+                        (float) maxImgH / entry.height());
                     ratio = Math.min(1f, ratio); // never upscale
                     w = Math.max(1, (int) (entry.width() * ratio));
                     h = Math.max(1, (int) (entry.height() * ratio));
                 }
             }
             contentWidth = Math.max(contentWidth, w);
-            int imgX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - w) : (avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP);
+            int imgX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - w) : (avatarX + Appearance.avatarSize() + BubbleLayout.AVATAR_GAP);
             if (animatedFrame != null) {
                 g.drawTexture(animatedFrame.texture(), imgX, y, w, h,
                     0, 0, animatedFrame.width(), animatedFrame.height(), animatedFrame.width(), animatedFrame.height());
@@ -3112,29 +3124,15 @@ public class ChatBubbleScreen extends ChatScreen {
 
         if (msg.duplicateCount() > 1) {
             String label = "x" + msg.duplicateCount();
-            int lx = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - UiLabel.bodyWidth(label) - UiTokens.TIGHT) : (avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP + UiTokens.TIGHT);
+            int lx = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - UiLabel.bodyWidth(label) - UiTokens.TIGHT) : (avatarX + Appearance.avatarSize() + BubbleLayout.AVATAR_GAP + UiTokens.TIGHT);
             UiLabel.draw(g, label, DesktopLabels.Style.BODY, lx, baseY + (showAvatar ? NAME_H + UiTokens.XS : UiTokens.XS)+4, UiLabel.bodyWidth(label)+UiTokens.TIGHT, ChatBubbleTheme.alphaBlend(c().duplicateLabel(), (int) (255 * alpha)), false);
         }
 
-        if (msg.replyContent() != null) {
-            int quoteMaxW = panelW - PAD * 2 - Appearance.avatarSize() - UiTokens.MARGIN;
-            String quoteText = msg.replySender() + ": " + msg.replyContent();
-            var quoteDisplay = BodyText.quote(quoteText, textRenderer, quoteMaxW - UiTokens.QUOTE_RESERVE);
-            int quoteW = Math.min(BodyText.width(quoteDisplay, textRenderer) + UiTokens.QUOTE_RESERVE, quoteMaxW);
-            int quoteX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - quoteW) : (avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP);
-            if (quoteX < panelX + PAD) quoteX = panelX + PAD;
-            if (quoteX + quoteW > panelX + panelW - PAD) quoteW = panelX + panelW - PAD - quoteX;
-            RoundRectRenderer.fill(g, quoteX, y, quoteX + quoteW, y + textRenderer.fontHeight + UiTokens.SM, ChatBubbleClientSetup.config().bubbleCornerRadius(),
-                ChatBubbleTheme.alphaBlend(c().quoteBg(), (int) (255 * alpha)));
-            RoundRectRenderer.reply(g, quoteX + UiTokens.TIGHT, y + UiTokens.XS + (UiTokens.QUOTE_ICON)/2, (UiTokens.QUOTE_ICON)+UiTokens.XS, ChatBubbleTheme.alphaBlend(c().textSecondary(), (int)(255 * alpha)));
-            renderLineWithClicks(g, quoteDisplay,
-                quoteX + UiTokens.QUOTE_LABEL, y + UiTokens.XS, ChatBubbleTheme.alphaBlend(c().textSecondary(), (int) (255 * alpha)),
-                null, index, 0, TextSpan.KIND_QUOTE, 1f, c().quoteBg(), textSelection);
-        }
+
 
         // Hit-test region for avatar clicks / context menus: the message span.
-        bubbleRects.add(new int[]{own ? avatarX - UiTokens.AVATAR_NAME_GAP - contentWidth             : avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP,
-            baseY, contentWidth, y - baseY, index, avatarX, baseY});
+        bubbleRects.add(new int[]{own ? avatarX - UiTokens.AVATAR_NAME_GAP - contentWidth             : avatarX + Appearance.avatarSize() + BubbleLayout.AVATAR_GAP,
+            baseY, contentWidth, y - baseY, index, avatarX, baseY, 0});
     }
 
     /** QQ-style emote: bubble-less image, max 64px, aligned by direction. */
@@ -3151,7 +3149,7 @@ public class ChatBubbleScreen extends ChatScreen {
             OrderedText nameSeq = names.size() == 1 ? names.get(0)
                 : BodyText.quote(msg.senderName().getString(), textRenderer, maxNameW);
             int nameW = BodyText.width(nameSeq, textRenderer);
-            int startX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - nameW) : (avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP);
+            int startX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - nameW) : (avatarX + Appearance.avatarSize() + BubbleLayout.AVATAR_GAP);
             renderLineWithClicks(g, nameSeq, startX, nameY,
                 ChatBubbleTheme.alphaBlend(c().textPrimary(), (int) (255 * alpha)), null,
                 index, 0, TextSpan.KIND_NAME, 1f, c().panelBg(), textSelection, false);
@@ -3181,7 +3179,7 @@ public class ChatBubbleScreen extends ChatScreen {
                 h = Math.max(1, (int) (entry.height() * ratio));
             }
         }
-        int emoteX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - w) : (avatarX + Appearance.avatarSize() + UiTokens.AVATAR_GAP);
+        int emoteX = own ? (avatarX - UiTokens.AVATAR_NAME_GAP - w) : (avatarX + Appearance.avatarSize() + BubbleLayout.AVATAR_GAP);
         if (animatedFrame != null) {
             g.drawTexture(animatedFrame.texture(), emoteX, emoteY, w, h,
                 0, 0, animatedFrame.width(), animatedFrame.height(), animatedFrame.width(), animatedFrame.height());
@@ -3203,7 +3201,7 @@ public class ChatBubbleScreen extends ChatScreen {
             }
         }
         clickableSpans.add(new ClickableSpan(emoteX, emoteY, w, h, Style.EMPTY, ref));
-        bubbleRects.add(new int[]{emoteX, emoteY, w, h, index, avatarX, baseY});
+        bubbleRects.add(new int[]{emoteX, emoteY, w, h, index, avatarX, baseY, 0});
     }
 
     private void renderLineWithClicks(DrawContext g, OrderedText line, int x, int y, int color) {
@@ -3235,6 +3233,14 @@ public class ChatBubbleScreen extends ChatScreen {
                                       Style fallback, int messageIndex, int lineIndex,
                                       int kind, float scale, int backgroundRgb,
                                       ChatTextSelection selection, boolean clickable) {
+        renderLineWithClicks(g, source, x, y, color, fallback, messageIndex, lineIndex,
+            kind, scale, backgroundRgb, selection, clickable, true);
+    }
+
+    private void renderLineWithClicks(DrawContext g, OrderedText source, int x, int y, int color,
+                                      Style fallback, int messageIndex, int lineIndex,
+                                      int kind, float scale, int backgroundRgb,
+                                      ChatTextSelection selection, boolean clickable, boolean shadow) {
         OrderedText line = source;
         final List<Style> styles = new ArrayList<>();
         StringBuilder textBuilder = new StringBuilder();
@@ -3319,6 +3325,10 @@ public class ChatBubbleScreen extends ChatScreen {
             }
         }
 
+        if (range == null && clickableCharRanges.isEmpty()) {
+            BodyText.desktop(line).draw(g, line, x, y, color, shadow);
+            return;
+        }
         int styleLen = styles.size();
         boolean[] hasClickEvent = new boolean[styleLen];
         for (int ri = 0; ri < clickableCharRanges.size(); ri++) {
@@ -3342,7 +3352,7 @@ public class ChatBubbleScreen extends ChatScreen {
             }
             return sink.accept(i, out, cp);
         });
-        BodyText.desktop(line).draw(g, decorated, x, y, color);
+        BodyText.desktop(line).draw(g, decorated, x, y, color, shadow);
     }
 
     private int prefixWidth(OrderedText line, int count) {
@@ -3398,7 +3408,7 @@ public class ChatBubbleScreen extends ChatScreen {
         if (contextMsgIndex < 0) return;
         int menuH = CTX_ITEM_H * 2 + UiTokens.MESSAGE_MENU_GAP;
         int menuX = ComposerLayout.menuLeft(contextX, panelX, panelW, contextWidth);
-        int menuY = ComposerLayout.menuTop(contextY, menuH, msgTop, height);
+        int menuY = ComposerLayout.menuTop(contextY, menuH, messageTrackTop, messageBottom());
         float alpha = getAnimProgress() * contextPose.alpha();
 
         var c = c();
@@ -3412,7 +3422,7 @@ public class ChatBubbleScreen extends ChatScreen {
         if (contextAvatarIndex < 0) return;
         int menuH = CTX_ITEM_H * 4 + 3 * UiTokens.AVATAR_MENU_GAP;
         int menuX = ComposerLayout.menuLeft(contextAvatarX, panelX, panelW, contextWidth);
-        int menuY = ComposerLayout.menuTop(contextAvatarY, menuH, msgTop, height);
+        int menuY = ComposerLayout.menuTop(contextAvatarY, menuH, messageTrackTop, messageBottom());
         float alpha = getAnimProgress() * contextPose.alpha();
 
         var c = c();
@@ -3435,7 +3445,7 @@ public class ChatBubbleScreen extends ChatScreen {
         int opacity = (int)(alpha * 255);
         boolean hot = new ComposerLayout.Box(x, y, contextWidth, CTX_ITEM_H).contains(mouseX, mouseY);
         float level = feedback.level("context:" + key, UiFeedback.Family.ROW, hot, false);
-        RoundRectRenderer.inset(g, x+UiTokens.XS, y+UiTokens.XS, x+contextWidth-UiTokens.XS, y+CTX_ITEM_H-UiTokens.XS, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, UiTokens.XS),
+        RoundRectRenderer.inset(g, x+UiTokens.XS, y+UiTokens.XS, x+contextWidth-UiTokens.XS, y+CTX_ITEM_H-UiTokens.XS, UiFeedback.Family.ROW.radius,
                 c.emphasis(c.popupHover(), level, alpha));
         boolean blocking = "block".equals(key);
         int ink = ChatBubbleTheme.alphaBlend(blocking ? c.dangerText(hot ? c.popupHover() : c.contextBg()) : c.textPrimary(), opacity);
@@ -3521,7 +3531,7 @@ public class ChatBubbleScreen extends ChatScreen {
             var msg = choices.get(i);
             int y = messageBottom() - (i + 1) * 16;
             if (mx >= x && mx < x+w && my >= y && my < y+UiTokens.FRAME)
-                RoundRectRenderer.inset(g, x+UiTokens.XS, y, x+w-UiTokens.XS, y+UiTokens.FRAME, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, UiTokens.XS), c().sidebarItemSelected());
+                RoundRectRenderer.inset(g, x+UiTokens.XS, y, x+w-UiTokens.XS, y+UiTokens.FRAME, UiFeedback.Family.ROW.radius, c().sidebarItemSelected());
             String line = msg.senderName().getString() + ": " + ChatMessageStore.singleLine(msg.content().getString());
             UiLabel.draw(g, line, DesktopLabels.Style.LABEL, x+UiTokens.ICON_INSET, y+UiTokens.LG, w-2*UiTokens.ICON_INSET, c().textPrimary(), false);
         }
@@ -3612,6 +3622,16 @@ public class ChatBubbleScreen extends ChatScreen {
 
     private void restoreConversation(String previous) {
         if (previous.equals(draftKey())) return;
+        hideContext();
+        textSelection.clear();
+        bubbleRects.clear();
+        clickableSpans.clear();
+        textSpans.clear();
+        historyBuffer = "";
+        historyPos = historySize();
+        newMessageCount = lastSeenMessageCount = 0;
+        hasNewMentionOrQuote = false;
+        latestMentionIndex = -1;
         readingAnchor.reset();
         scrollAnimActive = false;
         firstRender = true;
@@ -3694,6 +3714,12 @@ public class ChatBubbleScreen extends ChatScreen {
 
     /** Resets per-screen chat state after the history is cleared. */
     private void resetChatStateAfterClear() {
+        privateHistory.clear();
+        historyBuffer = "";
+        historyPos = historySize();
+        newMessageCount = lastSeenMessageCount = 0;
+        hasNewMentionOrQuote = false;
+        latestMentionIndex = -1;
         readingAnchor.reset();
         scrollOffset = 0;
         maxScroll = 0;
@@ -3759,7 +3785,7 @@ public class ChatBubbleScreen extends ChatScreen {
 
     private void applyPreset(ChatBubbleTheme next) {
         if (next == theme()) return;
-        ChatBubbleClientSetup.saveConfig(ChatBubbleClientSetup.config().withTheme(next.name().toLowerCase(java.util.Locale.ROOT)));
+        if (!ChatBubbleClientSetup.saveConfig(ChatBubbleClientSetup.config().withTheme(next.name().toLowerCase(java.util.Locale.ROOT)))) return;
         int editColor = next.light() ? c().textSecondary() : c().textPrimary();
         chatField.setEditableColor(editColor);
         chatField.setUneditableColor(c().textMuted());
@@ -3788,7 +3814,7 @@ public class ChatBubbleScreen extends ChatScreen {
             float level = feedback.level(preset, UiFeedback.Family.ROW, row.contains(mx, my), false);
             int cy = row.y() + row.h()/2;
             RoundRectRenderer.inset(g, row.x(), row.y(), row.x()+row.w(), row.y()+row.h(),
-                UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, ComposerLayout.GAP), c().popupItem(active, level, alpha));
+                UiFeedback.Family.ROW.radius, c().popupItem(active, level, alpha));
             int x = row.x() + UiTokens.MD;
             int opacity = Math.round(alpha * 255);
             RoundRectRenderer.inset(g, x, cy-UiTokens.MD, x+UiFeedback.ICON, cy+UiTokens.MD, UiFeedback.Family.TOOL.radius,
@@ -3833,6 +3859,17 @@ public class ChatBubbleScreen extends ChatScreen {
                 quickChatInput.setText("");
                 setFocused(chatField);
                 break;
+            case ChatSettingsMenu.ACTION_IMAGE:
+                String conversation = currentDraft;
+                NativeFileDialog.pickImage(file -> {
+                    if (file == null) return;
+                    if (!file.isFile() || !EmoteStore.isImageFile(file)) {
+                        showToast("e33chat.upload.failed");
+                    } else if (!uploadQueue.enqueue(new UploadQueue.UploadJob(file, null, null, false, null, conversation))) {
+                        showToast("e33chat.upload.queue_full");
+                    }
+                });
+                break;
             case 4: // 清空聊天历史（两击确认的第二击）
                 ChatMessageStore.clearCurrentWorldHistory();
                 resetChatStateAfterClear();
@@ -3851,6 +3888,19 @@ public class ChatBubbleScreen extends ChatScreen {
         setFocused(chatField);
     }
 
+    private final IMBlockerCompat.Caret imeCaret = new IMBlockerCompat.Caret();
+
+    private void syncIme(int caret, int y) {
+        if (!chatField.isFocused() || !IMBlockerCompat.active(chatField)) return;
+        int left = imeCaret.left(chatField, caret, viewport.poseScale(), viewport.pixels(), chatField.getText(), chatField.getCursor(), chatField.getWidth());
+        int top = Math.round(y * viewport.poseScale());
+        if (chatField.getX() != left || chatField.getY() != top) {
+            chatField.setX(left);
+            chatField.setY(top);
+            IMBlockerCompat.boundsChanged(chatField);
+        }
+    }
+
     private int editorStart;
 
     private EditorLine editorLine() {
@@ -3861,15 +3911,20 @@ public class ChatBubbleScreen extends ChatScreen {
 
     private boolean drawEditor(DrawContext g) {
         if (chatField.getText().isEmpty()) {
+            int x = inputX + painted.offset(), y = composer().editorY();
+            syncIme(x, y);
+            UiLabel.draw(g, Text.translatable("e33chat.composer.hint").getString(), DesktopLabels.Style.LABEL,
+                    x + UiTokens.XS, y + UiTokens.SM, chatField.getWidth() - UiTokens.XS,
+                    ChatBubbleTheme.alphaBlend(c().textMuted(), Math.round(200 * getAnimProgress())), false);
             if (chatField.isFocused() && System.currentTimeMillis() % 1000 < 550) {
-                int x = chatField.getX(), y = chatField.getY();
                 RoundRectRenderer.rect(g, x, y-1, x+1, y+UiTokens.SECTION, c().textPrimary());
             }
             return true;
         }
         var line = editorLine();
         if (line == null) return false;
-        int x = chatField.getX(), y = chatField.getY(), caret = x + line.x(chatField.getCursor());
+        int x = inputX + painted.offset(), y = composer().editorY(), caret = x + line.x(chatField.getCursor());
+        syncIme(caret, y);
         int anchor = x + line.x(((EditorAccessor) chatField).e33chat$anchor());
         if (chatField.isFocused() && anchor != caret) RoundRectRenderer.inset(g, Math.min(anchor, caret), y-1, Math.max(anchor, caret), y+UiTokens.SECTION, UiTokens.HAIRLINE_RADIUS, c().selection());
         UiLabel.draw(g, line.text().substring(line.start(), line.end()), DesktopLabels.Style.EDITOR,
@@ -3886,7 +3941,7 @@ public class ChatBubbleScreen extends ChatScreen {
     }
 
     private void placeEditorCursor(EditorLine line, double mx, boolean selecting) {
-        int index = line.hit(mx - chatField.getX());
+        int index = line.hit(mx - inputX - painted.offset());
         chatField.setCursor(index, selecting);
     }
 
@@ -3908,20 +3963,15 @@ public class ChatBubbleScreen extends ChatScreen {
             };
             float level = feedback.level(tool, UiFeedback.Family.TOOL, box.contains(mouseX, mouseY), false);
             box = box.depressed(feedback.depression(tool));
-            RoundRectRenderer.control(g, box.x(), box.y(), box.x()+box.w(), box.y()+box.h(), UiTokens.CONTROL_RADIUS,
+            RoundRectRenderer.control(g, box.x(), box.y(), box.x()+box.w(), box.y()+box.h(), UiFeedback.Family.TOOL.radius,
                 ChatBubbleTheme.alphaBlend(c().tool(level, active), Math.round(255 * alpha)), level);
             drawTextureIconAlpha(g, iconTex(tool.texture), box.x()+(box.w()-UiFeedback.ICON)/2, box.y()+(box.h()-UiFeedback.ICON)/2, UiFeedback.ICON, alpha);
         }
 
-        if (chatField.getText().isEmpty()) {
-            UiLabel.draw(g, Text.translatable("e33chat.composer.hint").getString(), DesktopLabels.Style.LABEL,
-                layout.inputX(), send.y() + send.h()/2, layout.inputWidth() - UiTokens.XS,
-                ChatBubbleTheme.alphaBlend(c().textMuted(), Math.round(200 * alpha)), false);
-        }
         boolean sendHot = send.contains(mouseX, mouseY);
         send = send.depressed(feedback.depression("send"));
         float sendLevel = feedback.level("send", UiFeedback.Family.ACTION, sendHot, false);
-        RoundRectRenderer.control(g, send.x(), send.y(), send.x()+send.w(), send.y()+send.h(), ComposerLayout.INNER_RADIUS,
+        RoundRectRenderer.control(g, send.x(), send.y(), send.x()+send.w(), send.y()+send.h(), UiFeedback.Family.ACTION.radius,
             ChatBubbleTheme.alphaBlend(c().send(sendLevel), (int)(alpha*255)), sendLevel);
         drawTextureIconAlpha(g, iconTex("send"), send.x()+(send.w()-UiFeedback.ICON)/2, send.y()+(send.h()-UiFeedback.ICON)/2, UiFeedback.ICON, alpha);
     }
@@ -3952,7 +4002,8 @@ public class ChatBubbleScreen extends ChatScreen {
         if (selection > 0 || level > 0) RoundRectRenderer.inset(g, box.x(), box.y(), box.x()+box.w(), box.y()+box.h(),
             UiFeedback.Family.TOOL.radius, c().navigation(selection, level, alpha));
         int inset = Math.min(UiTokens.TIGHT, Math.max(0, (box.w() - UiFeedback.ICON) / 2));
-        drawTextureIconAlpha(g, iconTex(icon), box.x()+inset, box.y()+inset, box.w()-2*inset, alpha);
+        if (index == 0) ChatSidebar.drawChatIcon(g, box.x()+inset, box.y()+inset, box.w()-2*inset, c().textPrimary(), alpha);
+        else drawTextureIconAlpha(g, iconTex(icon), box.x()+inset, box.y()+inset, box.w()-2*inset, alpha);
     }
 
     static void drawTextureIcon(DrawContext g, Identifier tex, int x, int y, int size) {
@@ -4193,11 +4244,17 @@ public class ChatBubbleScreen extends ChatScreen {
             client.player.networkHandler.sendChatCommand(text.substring(1));
         else
             client.player.networkHandler.sendChatMessage(text);
-        client.inGameHud.getChatHud().addToMessageHistory(text);
+        if (whisperTarget != null) {
+            var sent = privateHistory.computeIfAbsent(whisperTarget, key -> new java.util.ArrayList<>());
+            if (sent.isEmpty() || !sent.get(sent.size()-1).equals(displayText)) sent.add(displayText);
+            if (sent.size() > 100) sent.remove(0);
+        } else {
+            client.inGameHud.getChatHud().addToMessageHistory(text);
+        }
         // Keep the history cursor at the newest end: this screen stays open after
         // send (vanilla closes), so init()'s one-time historyPos snapshot goes
         // stale and up-arrow would skip the freshly sent entries.
-        historyPos = client.inGameHud.getChatHud().getMessageHistory().size();
+        historyPos = historySize();
 
         ChatMessageStore.debugLog("[e33chat] Send | cmd='" + text + "' | display='" + displayText + "' | whisperTarget=" + whisperTarget + " | localBubble=" + localBubble);
         if (localBubble) {
@@ -4214,23 +4271,9 @@ public class ChatBubbleScreen extends ChatScreen {
                 false,
                 playerName,
                 whisperTarget != null, whisperTarget, true);
-            ChatMessageStore.incrementPendingEcho(text);
-
-            // Trigger mention detection directly from send path.
-            // The echo will be consumed (preventing duplicate bubbles),
-            // so the controller must fire here for self-@ notifications.
-            if (com.niuqu.e33chat.chat.MentionDetector.isMentioned(
-                    contentForSend.getString(), playerName,
-                    cfg.mentionRequireAt(), replySender)) {
-                com.niuqu.e33chat.chat.notification.MentionNotificationController.INSTANCE.onMessageCaptured(
-                    contentForSend,
-                    new ChatMessageStore.SenderMeta(client.player.getUuid(),
-                        Text.literal(playerName), contentForSend, false,
-                        playerName, whisperTarget != null, whisperTarget),
-                    ChatMessageStore.size(), replySender);
-            }
+            if (whisperTarget == null) ChatMessageStore.incrementPendingEcho(text);
+            else com.niuqu.e33chat.store.EchoTracker.trackWhisper(whisperTarget, displayText);
         }
-        if (whisperTarget != null) ChatMessageStore.markPendingWhisperEcho(whisperTarget);
 
         if (preserveDraft) return;
         chatField.setText("");
@@ -4246,7 +4289,7 @@ public class ChatBubbleScreen extends ChatScreen {
     // override 用自己的实现（history 字段也私有化到本类）
     @Override
     public void setChatFromHistory(int offset) {
-        int size = client.inGameHud.getChatHud().getMessageHistory().size();
+        int size = historySize();
         int newPos = MathHelper.clamp(historyPos + offset, 0, size);
         if (newPos != historyPos) {
             if (newPos == size) {
@@ -4254,7 +4297,7 @@ public class ChatBubbleScreen extends ChatScreen {
                 chatField.setText(historyBuffer);
             } else {
                 if (historyPos == size) historyBuffer = chatField.getText();
-                chatField.setText(client.inGameHud.getChatHud().getMessageHistory().get(newPos));
+                chatField.setText(historyEntry(newPos));
                 // Vanilla parity: filling from history must not auto-open the
                 // command suggestion window (it would swallow the next Up/Down
                 // presses and block further history navigation). Suggestions

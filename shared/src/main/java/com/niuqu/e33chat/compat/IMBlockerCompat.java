@@ -20,7 +20,8 @@ public final class IMBlockerCompat {
 
     private static boolean resolved = false;
     private static boolean available = false;
-    private static Method setPreferredEnglishState;
+    private static Method setPreferredEnglishState, bounds, caret, pointX, scale;
+    private static Class<?> widget;
 
     private IMBlockerCompat() {}
 
@@ -28,12 +29,60 @@ public final class IMBlockerCompat {
         if (resolved) return;
         resolved = true;
         try {
-            Class<?> iface = Class.forName("io.github.reserveword.imblocker.common.gui.MinecraftTextFieldWidget");
+            try {
+                widget = Class.forName("io.github.reserveword.imblocker.common.gui.mc.MinecraftTextFieldWidget");
+            } catch (ClassNotFoundException older) {
+                widget = Class.forName("io.github.reserveword.imblocker.common.gui.MinecraftTextFieldWidget");
+            }
+            Class<?> iface = widget;
             setPreferredEnglishState = iface.getMethod("setPreferredEnglishState", boolean.class);
+            bounds = iface.getMethod("imblocker$onBoundsChanged");
+            caret = iface.getMethod("getCaretPos");
+            scale = iface.getMethod("getGuiScale");
+            pointX = caret.getReturnType().getMethod("x");
             available = true;
         } catch (Throwable t) {
             // IMBlocker is not installed — degrade to no-op
             LOGGER.debug("[e33chat] IMBlocker not present, IME state sync disabled: {}", t.toString());
+        }
+    }
+
+    public static boolean active(Object field) {
+        resolve();
+        return available && widget.isInstance(field);
+    }
+
+    public static void boundsChanged(Object field) {
+        try {
+            bounds.invoke(field);
+        } catch (ReflectiveOperationException failure) {
+            LOGGER.debug("[e33chat] Cannot refresh IMBlocker bounds", failure);
+        }
+    }
+
+    public static final class Caret {
+        private Object editor;
+        private String text;
+        private int cursor, width, advance;
+        private double pixels;
+
+        // IMBlocker adds its own vanilla text advance to the widget's screen position.
+        public int left(Object field, int x, float pose, double density, String value, int index, int size) {
+            if (field != editor || text != value || index != cursor || width != size || pixels != density / pose) {
+                try {
+                    double gui = ((Number)scale.invoke(field)).doubleValue();
+                    advance = (int)Math.round(((Number)pointX.invoke(caret.invoke(field))).doubleValue() / gui);
+                    editor = field;
+                    text = value;
+                    cursor = index;
+                    width = size;
+                    pixels = density / pose;
+                } catch (ReflectiveOperationException failure) {
+                    LOGGER.debug("[e33chat] Cannot query IMBlocker caret", failure);
+                    advance = 0;
+                }
+            }
+            return Math.round(x * pose) - advance;
         }
     }
 
@@ -44,7 +93,7 @@ public final class IMBlockerCompat {
      */
     public static void setCommandMode(Object textField, boolean command) {
         resolve();
-        if (!available || textField == null) return;
+        if (setPreferredEnglishState == null || !widget.isInstance(textField)) return;
         try {
             setPreferredEnglishState.invoke(textField, command);
         } catch (Throwable t) {

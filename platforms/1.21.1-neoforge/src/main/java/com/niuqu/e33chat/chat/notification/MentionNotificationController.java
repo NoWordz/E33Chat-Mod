@@ -70,7 +70,8 @@ public class MentionNotificationController {
         boolean chatOpen = mc.screen instanceof ChatBubbleScreen;
         String senderStr = senderName.getString().replaceAll("§.", "");
         boolean isOwn = (senderUUID != null && senderUUID.equals(mc.player.getUUID()))
-            || mc.player.getName().getString().equals(senderStr);
+            || ((senderUUID == null || senderUUID.equals(new UUID(0, 0)))
+                && mc.player.getName().getString().equals(senderStr));
 
         ChatMessageStore.debugLog(() -> "[e33chat] Whisper banner | sender=" + senderStr
             + " | chatOpen=" + chatOpen
@@ -109,7 +110,7 @@ public class MentionNotificationController {
 
     private void enqueueDeduped(UUID uuid, Component name, Component content, int index,
                                 NotificationType type) {
-        String fp = uuid + "\0" + content.getString();
+        String fp = type + "\0" + uuid + "\0" + name.getString() + "\0" + content.getString();
         long now = System.currentTimeMillis();
         Long last = recentFingerprints.get(fp);
         if (last != null && now - last < 1000) {

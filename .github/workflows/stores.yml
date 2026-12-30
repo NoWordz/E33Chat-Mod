@@ -1,0 +1,86 @@
+name: Publish store files
+on:
+  workflow_call:
+    inputs:
+      tag: {type: string, required: true}
+      store: {type: string, required: true}
+      dry_run: {type: boolean, default: true}
+    secrets:
+      MODRINTH_TOKEN: {required: false}
+      CURSEFORGE_TOKEN: {required: false}
+  workflow_dispatch:
+    inputs:
+      tag: {description: Stable GitHub Release tag, type: string, required: true}
+      store:
+        type: choice
+        required: true
+        options: [curseforge, modrinth]
+      target: {description: Matrix target or all, type: string, default: all}
+      dry_run: {description: Preview only, type: boolean, default: true}
+      resume_run_id: {description: Previous submission run ID, type: string}
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: store-${{ inputs.store }}-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      STORE: ${{ inputs.store }}
+      TAG: ${{ inputs.tag }}
+      TARGET: ${{ inputs.target || 'all' }}
+      RECEIPT: ${{ inputs.store }}.json
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 tools/verify_targets.py --matrix-out matrix.json
+      - name: Identify the last submission attempt
+        id: previous
+        if: ${{ !inputs.dry_run && (github.run_attempt > 1 || inputs.resume_run_id != '') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESUME: ${{ inputs.resume_run_id }}
+        run: python3 tools/receipt_source.py >> "$GITHUB_OUTPUT"
+      - name: Restore prior submissions
+        if: steps.previous.outputs.run != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.store }}-submissions
+          path: .
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.previous.outputs.run }}
+      - name: Verify and submit ${{ inputs.store }}
+        id: submit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODRINTH_TOKEN: ${{ !inputs.dry_run && inputs.store == 'modrinth' && secrets.MODRINTH_TOKEN || '' }}
+          CURSEFORGE_TOKEN: ${{ !inputs.dry_run && inputs.store == 'curseforge' && secrets.CURSEFORGE_TOKEN || '' }}
+          RESTORE: ${{ steps.previous.outputs.run }}
+          PREVIEW: ${{ inputs.dry_run }}
+        run: |
+          if [[ -n "$RESTORE" ]]; then
+            test -s "$RECEIPT"
+          elif [[ "$PREVIEW" == false ]]; then
+            echo '{}' > "$RECEIPT"
+          fi
+          flags=()
+          if [[ "$PREVIEW" == false ]]; then
+            flags+=(--publish)
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then flags+=(--automatic); fi
+          fi
+          python3 tools/publish_stores.py --matrix matrix.json --store "$STORE" --tag "$TAG" \
+            --target "$TARGET" --receipt "$RECEIPT" "${flags[@]}"
+      - name: Save submission IDs even on partial failure
+        if: ${{ always() && !inputs.dry_run && steps.submit.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.store }}-submissions
+          path: ${{ env.RECEIPT }}
+          overwrite: true
+          if-no-files-found: warn

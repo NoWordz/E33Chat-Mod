@@ -152,7 +152,7 @@ public class ChatQuickChatPanel {
             if (mx >= delX && mx < delX + UiTokens.XL && my >= delY && my < delY + UiTokens.XL) {
                 var list = new java.util.ArrayList<>(phrases);
                 list.remove(i);
-                ChatBubbleConfig.QUICK_CHAT_PHRASES.set(list);
+                if (!com.niuqu.e33chat.ChatBubbleMod.saveOption(ChatBubbleConfig.QUICK_CHAT_PHRASES, list)) return -1;
                 pane.setOffset(Math.min(pane.offset(), (list.size() - visiblePhrases) * ROW_H));
                 return -1;
             }

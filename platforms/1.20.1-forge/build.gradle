@@ -4,8 +4,6 @@ plugins {
     id 'maven-publish'
     id 'net.minecraftforge.gradle' version '[6.0,6.2)'
     id 'org.spongepowered.mixin' version '0.7.+'
-    id 'com.modrinth.minotaur' version '2.8.7'
-    id 'net.darkhax.curseforgegradle' version '1.1.28'
 }
 
 // 共享层装配：读仓库级身份 + 把 shared/ 与本目标挂载的层接进源集。
@@ -176,76 +174,3 @@ tasks.register('writeDevManifest') {
 }
 processResources.finalizedBy 'writeDevManifest'
 jar.dependsOn copyRefmap
-
-// ---------------------------------------------------------------------------
-// Store publishing (Modrinth + CurseForge), same pipeline as AtomChat.
-// Project IDs live in gradle.properties (modrinth_project_id /
-// curseforge_project_id); tokens come from the CI environment only. Tasks
-// skip themselves when unconfigured, so local builds and a CI without
-// secrets stay green instead of failing the release.
-// ---------------------------------------------------------------------------
-
-def storeVersion = "Forge-${project.minecraft_version}-${project.mod_version}"
-
-// Store changelog convention: the trailing English block of the version
-// section in RELEASE_NOTES.md (Chinese summary first, English last; the whole
-// bilingual section is for the GitHub release body).
-def changelogFor(version) {
-    def text = new File(e33chatRepoRoot, 'RELEASE_NOTES.md').getText('UTF-8')
-    def start = text.indexOf("## v${version}")
-    if (start < 0) {
-        return "E33Chat ${version}"
-    }
-    def end = text.indexOf('\n## ', start + 1)
-    def section = end > start ? text.substring(start, end) : text.substring(start)
-    def trimmed = section.trim()
-    // Store changelog = 分隔线 `----` **之后**的英文块（格式与写法见 skill `changelog-format`）。
-    // 【为什么不用"最后一个空行"】英文块自己也会分段（`**Fixed**` + 空行 + 条目），按空行取
-    // 只会取到最后一段、把前面几段一起丢掉，而且构建照样是绿的 —— 静默丢失。
-    // 用 `-{3,}` 而不是写死三个/四个横线：本仓库历史上两种都写过，不想被横线根数绑架。
-    def sep = trimmed =~ /(?m)^-{3,}$/
-    return sep.find() ? trimmed.substring(sep.end()).trim() : trimmed
-}
-
-modrinth {
-    token = System.getenv("MODRINTH_TOKEN") ?: ""
-    projectId = (project.findProperty('modrinth_project_id') ?: '').toString()
-    versionNumber = storeVersion
-    versionType = "release"
-    uploadFile = jar
-    gameVersions = [project.minecraft_version]
-    loaders = ["forge"]
-    changelog = changelogFor(project.version)
-    }
-
-def mrProjectId = (project.findProperty('modrinth_project_id') ?: '').toString()
-tasks.named('modrinth') {
-    onlyIf { System.getenv("MODRINTH_TOKEN") && !mrProjectId.isEmpty() }
-}
-
-def cfProjectId = (project.findProperty('curseforge_project_id') ?: '').toString()
-def cfConfigured = cfProjectId ==~ /\d+/
-
-tasks.register('curseforge', net.darkhax.curseforgegradle.TaskPublishCurseForge) {
-    apiToken = System.getenv("CURSEFORGE_TOKEN") ?: ""
-    onlyIf { cfConfigured && System.getenv("CURSEFORGE_TOKEN") }
-
-    if (cfConfigured) {
-        def main = upload(cfProjectId as int, jar)
-        main.changelogType = 'markdown'
-        main.changelog = changelogFor(project.version)
-        main.releaseType = 'release'
-        main.displayName = storeVersion
-        main.addGameVersion project.minecraft_version
-        main.addModLoader 'Forge'
-        main.addJavaVersion 'Java 17'
-        // CurseForge rejects uploads without an environment tag (error 1021).
-        main.addEnvironment 'Client', 'Server'
-    }
-}
-
-tasks.register('publishMods') {
-    group = 'publishing'
-    description = 'Publish the mod to Modrinth and CurseForge.'
-    dependsOn 'modrinth', 'curseforge'
-}

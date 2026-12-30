@@ -13,8 +13,11 @@ public final class NotificationSoundGate {
 
     /** Runs the sound only if the global cooldown has elapsed; returns true if played. */
     public static boolean tryPlay(Runnable sound) {
-        long now = System.currentTimeMillis();
-        if (now - lastSoundMs < COOLDOWN_MS) return false;
+        return tryPlay(System.nanoTime() / 1_000_000L, sound);
+    }
+
+    static boolean tryPlay(long now, Runnable sound) {
+        if (lastSoundMs != Long.MIN_VALUE && now - lastSoundMs < COOLDOWN_MS) return false;
         lastSoundMs = now;
         sound.run();
         return true;

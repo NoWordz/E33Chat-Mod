@@ -72,27 +72,10 @@ public final class TemplateLayer {
         var info = ChatClassifier.resolveOnlinePlayer(verified);
         UUID uid = info != null ? info.getProfile().getId() : ChatMessageStore.findSeenUuid(verified);
         String rawName = info != null ? info.getProfile().getName() : verified;
-        boolean isSelf = uid != null && MinecraftClient.getInstance().player != null
-            && uid.equals(MinecraftClient.getInstance().player.getUuid());
-        if (isSelf) {
-            if (tpl.whisper()) {
-                // outgoing whisper echo — never bubble a second copy; the suppress
-                // flag absorbs it when the pipeline reaches addMessage
-                ChatMessageStore.markSuppressCapture();
-                ChatMessageStore.debugLog(() -> "[e33chat] " + logTag + "(template outgoing whisper) | text='" + text + "'");
-                return null;
-            }
-            // own public echo: the authoritative player channel already bubbled it;
-            // keep the decorated name for repost/echo rendering
-            ChatMessageStore.cacheOwnDecoratedName(
-                templateSlice(message, text, tpl.nameStart(), tpl.nameEnd()));
-            ChatMessageStore.debugLog(() -> "[e33chat] " + logTag + "(template own line) | text='" + text + "'");
-            return null;
-        }
         Text nameComp = templateSlice(message, text, tpl.nameStart(), tpl.nameEnd());
         Text contentComp = templateSlice(message, text, tpl.contentStart(), tpl.contentEnd());
         boolean whisper = tpl.whisper();
-        String partner = whisper ? tpl.sender() : null;
+        String partner = whisper ? rawName : null;
         ChatMessageStore.debugLog(() -> "[e33chat] " + logTag + "(template) | text='" + text + "' | name='" + nameComp.getString() + "' | whisper=" + whisper + " | partner=" + partner + " | content='" + contentComp.getString() + "'");
         return new ChatMessageStore.SenderMeta(uid != null ? uid : new UUID(0, 0), nameComp, contentComp,
             false, rawName, whisper, partner);

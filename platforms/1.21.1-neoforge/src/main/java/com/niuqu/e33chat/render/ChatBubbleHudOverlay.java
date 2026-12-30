@@ -74,7 +74,8 @@ public class ChatBubbleHudOverlay {
     // On 1.21.1 screens draw over the HUD pass, so when a screen is open this is
     // invoked from ScreenEvent.Render.Post to keep the banner visible on top
     public static void renderBannerForScreen(GuiGraphics g) {
-        var viewport = hudViewport();
+        if (!(Minecraft.getInstance().screen instanceof ChatBubbleScreen chat)) return;
+        var viewport = chat.chatViewport();
         var previous = viewport.enter();
         var matrices = g.pose();
         matrices.pushPose();
@@ -100,7 +101,7 @@ public class ChatBubbleHudOverlay {
 
     public static UiViewport hudViewport() {
         var w = Minecraft.getInstance().getWindow();
-        return UiViewport.fit(w.getWidth(), w.getHeight(), w.getGuiScale(), ChatBubbleConfig.UI_SCALE.get());
+        return new UiViewport(w.getGuiScaledWidth(), w.getGuiScaledHeight(), w.getGuiScale(), 1f);
     }
 
     public static boolean isMouseOverIcon(double mx, double my) {

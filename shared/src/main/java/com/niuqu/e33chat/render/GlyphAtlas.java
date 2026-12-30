@@ -16,7 +16,7 @@ public final class GlyphAtlas<T> {
     public record Quad<T>(T texture, float x, float y, float w, float h,
                           float u0, float v0, float u1, float v1) {}
     public record Run<T>(int width, int height, List<Quad<T>> quads) {}
-    private record Key(Font font, int code) {}
+    private record Key(Font font, int code, int mediumScale) {}
     private record Slot<T>(Page<T> page, int u, int v, Rectangle bounds) {}
     private static final class Page<T> {
         final T texture;
@@ -63,6 +63,18 @@ public final class GlyphAtlas<T> {
         return page;
     }
 
+    static BufferedImage tile(GlyphVector glyph, Rectangle bounds, int mediumScale) {
+        int w = bounds.width, h = bounds.height;
+        BufferedImage tile = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = tile.createGraphics();
+        try {
+            DesktopLabels.prepare(g);
+            g.drawGlyphVector(glyph, -bounds.x, -bounds.y);
+            if (mediumScale > 0) DesktopLabels.medium(g, glyph.getOutline(-bounds.x, -bounds.y), mediumScale);
+        } finally { g.dispose(); }
+        return tile;
+    }
+
     private Slot<T> insert(Key key, GlyphVector line) {
         var glyph = key.font.createGlyphVector(line.getFontRenderContext(), new int[]{key.code});
         Rectangle bounds = glyph.getGlyphPixelBounds(0, line.getFontRenderContext(), 0, 0);
@@ -77,12 +89,7 @@ public final class GlyphAtlas<T> {
             p.y += p.row;
             p.row = 0;
         }
-        BufferedImage tile = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = tile.createGraphics();
-        try {
-            DesktopLabels.prepare(g);
-            g.drawGlyphVector(glyph, -bounds.x, -bounds.y);
-        } finally { g.dispose(); }
+        BufferedImage tile = tile(glyph, bounds, key.mediumScale);
         update.write(p.texture, p.x, p.y, tile);
         Slot<T> slot = new Slot<>(p, p.x, p.y, bounds);
         p.x += w;
@@ -91,11 +98,11 @@ public final class GlyphAtlas<T> {
         return slot;
     }
 
-    Run<T> layout(GlyphVector line, int width, int height, int baseline, int scale) {
+    Run<T> layout(GlyphVector line, int width, int height, int baseline, int scale, boolean medium) {
         generation++;
         var quads = new java.util.ArrayList<Quad<T>>();
         for (int i = 0; i < line.getNumGlyphs(); i++) {
-            Key key = new Key(line.getFont(), line.getGlyphCode(i));
+            Key key = new Key(line.getFont(), line.getGlyphCode(i), medium ? scale : 0);
             Slot<T> s = slots.get(key);
             if (s == null) {
                 if (line.getGlyphVisualBounds(i).getBounds2D().isEmpty()) continue;

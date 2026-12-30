@@ -29,6 +29,18 @@ import static org.junit.jupiter.api.Assertions.*;
  * tests do not depend on getters that some packets lack.
  */
 class PacketCodecTest {
+    @Test void fullUploadChunkFitsServerboundPayload() {
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            buf.writeVarInt(255);
+            new MediaUploadPacket(42, 0, 265, 8388608, "\u4e2d".repeat(128),
+                    new byte[MediaUploadPacket.CHUNK_BYTES]).encode(buf);
+            assertTrue(buf.readableBytes() <= 32767);
+            assertEquals(255, buf.readVarInt());
+            assertEquals(MediaUploadPacket.CHUNK_BYTES, MediaUploadPacket.decode(buf).chunk().length);
+        } finally { buf.release(); }
+    }
+
 
     private interface Encoder {
         void encode(Object packet, FriendlyByteBuf buf);

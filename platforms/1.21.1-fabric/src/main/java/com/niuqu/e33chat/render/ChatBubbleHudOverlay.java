@@ -76,7 +76,8 @@ public class ChatBubbleHudOverlay {
     // Fabric's HUD layer draws behind the screen batch; screens that render over
     // it re-invoke this so the banner stays visible on top
     public static void renderBannerForScreen(DrawContext g) {
-        var viewport = hudViewport();
+        if (!(MinecraftClient.getInstance().currentScreen instanceof ChatBubbleScreen chat)) return;
+        var viewport = chat.chatViewport();
         var previous = viewport.enter();
         var matrices = g.getMatrices();
         matrices.push();
@@ -102,7 +103,7 @@ public class ChatBubbleHudOverlay {
 
     public static UiViewport hudViewport() {
         var w = MinecraftClient.getInstance().getWindow();
-        return UiViewport.fit(w.getFramebufferWidth(), w.getFramebufferHeight(), w.getScaleFactor(), cfg().uiScale());
+        return new UiViewport(w.getScaledWidth(), w.getScaledHeight(), w.getScaleFactor(), 1f);
     }
 
     public static boolean isMouseOverIcon(double mx, double my) {

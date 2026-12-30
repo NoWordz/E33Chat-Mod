@@ -20,6 +20,22 @@ import org.joml.Matrix4f;
  * 用于动态 alpha 的元素（面板开屏淡入、滚动条淡入淡出）——普通 drawTexture 无法携带运行时透明度。
  */
 public final class ColoredTextureRenderer {
+    // Render thread only. Individual draws still enable blending after vanilla buffer flushes.
+    private static int interfaceDepth;
+    public static boolean blendEnabled() {
+        return interfaceDepth > 0 || org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
+    }
+    public static boolean beginInterface() {
+        boolean previous = blendEnabled();
+        interfaceDepth++;
+        return previous;
+    }
+    public static void endInterface(boolean previous) {
+        interfaceDepth--;
+        if (previous) RenderSystem.enableBlend();
+        else RenderSystem.disableBlend();
+    }
+
 
     // A user pack above the bundled fallback takes precedence. Cache only UI ids.
     private static final java.util.Map<Identifier, Boolean> OVERRIDES = new java.util.concurrent.ConcurrentHashMap<>();
@@ -54,8 +70,7 @@ public final class ColoredTextureRenderer {
         g.draw();
         RenderSystem.setShaderTexture(0, tex);
         RenderSystem.setShader(GameRenderer::getPositionTexColorProgram);
-        // 保存调用前 blend 状态，绘制后恢复——保持调用方 blend 状态不变（GL 状态卫生）
-        boolean blendEnabled = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
+        boolean blendEnabled = blendEnabled();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         Matrix4f pose = g.getMatrices().peek().getPositionMatrix();
@@ -83,8 +98,7 @@ public final class ColoredTextureRenderer {
         g.draw();
         RenderSystem.setShaderTexture(0, tex);
         RenderSystem.setShader(GameRenderer::getPositionTexColorProgram);
-        // 保存调用前 blend 状态，绘制后恢复——保持调用方 blend 状态不变（GL 状态卫生）
-        boolean blendEnabled = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
+        boolean blendEnabled = blendEnabled();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         Matrix4f pose = g.getMatrices().peek().getPositionMatrix();
@@ -106,8 +120,7 @@ public final class ColoredTextureRenderer {
         float b = (argb & 0xFF) / 255f;
         g.draw();
         RenderSystem.setShader(GameRenderer::getPositionTexColorProgram);
-        // 保存调用前 blend 状态，绘制后恢复——保持调用方 blend 状态不变（GL 状态卫生）
-        boolean blendEnabled = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
+        boolean blendEnabled = blendEnabled();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         Matrix4f pose = g.getMatrices().peek().getPositionMatrix();
@@ -171,8 +184,7 @@ public final class ColoredTextureRenderer {
         g.draw();
         RenderSystem.setShaderTexture(0, tex);
         RenderSystem.setShader(GameRenderer::getPositionTexColorProgram);
-        // 保存调用前 blend 状态，绘制后恢复——保持调用方 blend 状态不变（GL 状态卫生）
-        boolean blendEnabled = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
+        boolean blendEnabled = blendEnabled();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         float u1 = u / texW, u2 = (u + regionW) / texW;

@@ -1,15 +1,11 @@
 package com.niuqu.e33chat.render;
-import com.niuqu.e33chat.render.Animation;
-import com.niuqu.e33chat.render.ChatBubbleScreen;
 
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * ChatSidebar's rendering and hit-testing need a live Minecraft instance,
- * so only its layout contract is unit-tested here. Sidebar animation and
- * rendering behavior is verified in-game.
+ * Rendering and screen transitions still require an in-game check.
  *
  * History note (2.2.0 audit): this file used to hold easing/screenX cases
  * that were tautologies — they asserted hand-copied formulas of animation
@@ -19,6 +15,29 @@ import static org.junit.jupiter.api.Assertions.*;
  * Animation class.
  */
 class ChatSidebarTest {
+    @Test
+    void previewUsesPlayerNameAndKeepsSystemMessagesAnonymous() {
+        assertEquals("Alex: hi there", ChatSidebar.previewText(false, "Alex", "Nick", "hi\nthere"));
+        assertEquals("Nick: hi", ChatSidebar.previewText(false, null, "§aNick", "hi"));
+        assertEquals("hi", ChatSidebar.previewText(false, " ", "", "hi"));
+        assertEquals("notice", ChatSidebar.previewText(true, "Alex", "Server", "notice"));
+    }
+
+    @Test
+    void onlyVisibleAvatarsOpenProfiles() {
+        var rows = new SidebarRows(false, true, java.util.List.of("Alex", "Sam"), java.util.Map.of());
+        int x = ComposerLayout.RAIL + ComposerLayout.HEAD_X;
+        int y = rows.top() + 6;
+        assertEquals("Self", ChatSidebar.avatarAt(rows, 14, 12, 0, "Self"));
+        assertNull(ChatSidebar.avatarAt(rows, 14, 24, 0, "Self"));
+        assertNull(ChatSidebar.avatarAt(rows, x, SidebarRows.TOP + 10, 0, "Self"));
+        assertEquals("Alex", ChatSidebar.avatarAt(rows, x, y, 0, "Self"));
+        assertNull(ChatSidebar.avatarAt(rows, x + ComposerLayout.HEAD, y, 0, "Self"));
+        assertNull(ChatSidebar.avatarAt(rows, x, y - 0.1, 0, "Self"));
+        assertNull(ChatSidebar.avatarAt(rows, x, y + ComposerLayout.HEAD, 0, "Self"));
+        assertEquals("Sam", ChatSidebar.avatarAt(rows, x, rows.top(), SidebarRows.STEP + 10, "Self"));
+        assertNull(ChatSidebar.avatarAt(rows, x, rows.top() - 1, SidebarRows.STEP + 10, "Self"));
+    }
 
     @Test
     void width_constant() {

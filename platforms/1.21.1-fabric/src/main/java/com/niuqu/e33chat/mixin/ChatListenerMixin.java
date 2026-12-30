@@ -154,7 +154,7 @@ public class ChatListenerMixin {
                 }
             }
         }
-        if (contentStart >= 0) {
+        if (!isWhisper && contentStart >= 0) {
             String cleanContent = rawStr.substring(contentStart);
             Text displayName = extractDecoratedName(raw, cleanContent, name,
                 Text.literal((rawStr.substring(0, prefixEnd) + name).trim()));
@@ -168,7 +168,7 @@ public class ChatListenerMixin {
         Text playerContent = raw;
         Text senderName = Text.literal(name);
         if (isWhisper) {
-            playerContent = Text.literal(com.niuqu.e33chat.chat.MessagePresentation.extractWhisperContent(rawStr, name));
+            // Signed whispers already carry the body separately from the decoration.
             Text fallback = isOutgoing ? ChatMessageStore.ownDisplayName() : senderName;
             senderName = ChatMessageStore.extractWhisperDisplayName(params.applyChatDecoration(raw), fallback);
         } else {
@@ -210,7 +210,7 @@ public class ChatListenerMixin {
             whisperPartner = params.targetName().map(Text::getString).orElse(null);
         }
 
-        if (!isWhisper) {
+        if (!isWhisper && !hasSender) {
             SenderMeta wm = detectWhisperInSystemMessage(msgStr, "disguised");
             if (wm != null) { ChatMessageStore.setPendingMeta(wm); return; }
         }
@@ -219,7 +219,6 @@ public class ChatListenerMixin {
             Text disContent = message;
             Text disSender = params.name();
             if (isWhisper) {
-                disContent = Text.literal(com.niuqu.e33chat.chat.MessagePresentation.extractWhisperContent(msgStr, params.name().getString()));
                 Text fallback = isOutgoing ? ChatMessageStore.ownDisplayName() : disSender;
                 disSender = ChatMessageStore.extractWhisperDisplayName(message, fallback);
             } else {

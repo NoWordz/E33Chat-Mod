@@ -387,6 +387,9 @@ public final class AnimatedImageLoader {
                     entry.height = decoded.height();
                     entry.ready = true;
                     entry.frameStart = System.currentTimeMillis();
+                    // Concurrent reads have no frames at admission. Enforce the budget
+                    // again as textures become resident, even without another request.
+                    evictOverBudget(entry);
                     ImageLoader.VERSION.incrementAndGet();
                 } catch (Throwable t) {
                     entry.markFailed();

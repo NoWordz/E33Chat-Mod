@@ -61,6 +61,12 @@ class ColorPickerTest {
         assertTrue(layout.previewHeight() + 28 + layout.rowHeight() <= available);
     }
 
+    @Test void scaleLabelsUsePixelsPerUnit() {
+        assertEquals("1.5x", ConfigLayout.display("e33chat.config.ui_scale", 75));
+        assertEquals("4x", ConfigLayout.display("e33chat.config.ui_scale", 200));
+        assertEquals("5x", ConfigLayout.display("e33chat.config.ui_scale", 250));
+    }
+
     @Test void eachSettingHasOneHome() {
         var keys = new java.util.HashSet<String>();
         for (var page : SettingsPages.ALL)
@@ -68,7 +74,18 @@ class ColorPickerTest {
                 for (String key : section.keys()) assertTrue(keys.add(key), key);
         for (var tab : SettingsPages.NOTIFICATIONS)
             for (String key : tab) assertTrue(keys.add(key), key);
-        assertEquals(63, keys.size());
+        assertEquals(58, keys.size());
+        for (String key : java.util.List.of("glass", "chrome_opacity", "popup_opacity", "control_opacity",
+                "rail_opacity", "card_opacity")) assertFalse(keys.contains(key), key);
+        assertTrue(keys.containsAll(java.util.List.of("panel_opacity", "panel_bg_opacity", "banner_opacity")));
+        assertTrue(SettingsPages.NOTIFICATIONS.get(SettingsPages.TABS.indexOf("banners")).contains("banner_anim_style"));
+        var fallback = new SettingsPages.Visibility(false, false, true, true, true);
+        for (String key : java.util.List.of("blur_enabled", "blur_strength", "panel_opacity"))
+            assertTrue(fallback.shows(key), key);
+        var picture = new SettingsPages.Visibility(false, true, true, true, true);
+        assertTrue(picture.shows("panel_bg_brightness"));
+        for (String key : java.util.List.of("blur_enabled", "blur_strength", "panel_opacity"))
+            assertFalse(picture.shows(key), key);
         var hidden = new SettingsPages.Visibility(true, false, false, false, false);
         for (String key : java.util.List.of("panel_width", "panel_bg_brightness", "panel_bg_opacity",
                 "blur_strength", "hud_icon_x", "hud_icon_y", "history_retention")) assertFalse(hidden.shows(key), key);

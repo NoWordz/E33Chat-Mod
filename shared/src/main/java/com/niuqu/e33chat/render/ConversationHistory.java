@@ -20,10 +20,46 @@ public final class ConversationHistory<T extends ConversationHistory.Line> exten
     private final Map<String, List<T>> timelines = new HashMap<>();
     private Set<String> recent = Set.of();
 
+    // Copy only the changed timeline. Existing layout snapshots must stay immutable.
+    @Override public boolean add(T line) {
+        boolean valid = indexedAt == modCount;
+        super.add(line);
+        if (valid) {
+            if (indexed(line)) {
+                String key = line.whisper() ? line.whisperPartner() : null;
+                var old = timelines.getOrDefault(key, List.of());
+                var rows = new ArrayList<T>(old.size() + 1);
+                rows.addAll(old);
+                rows.add(line);
+                timelines.put(key, Collections.unmodifiableList(rows));
+                if (key != null && (recent.isEmpty() || !key.equals(recent.iterator().next()))) {
+                    var names = new LinkedHashSet<String>();
+                    names.add(key);
+                    names.addAll(recent);
+                    recent = Collections.unmodifiableSet(names);
+                }
+            }
+            indexedAt = modCount;
+        }
+        return true;
+    }
+
+    private static boolean indexed(Line line) {
+        return line.whisper() ? line.whisperPartner() != null : line.group() == null || line.group().isEmpty();
+    }
+
     // ArrayList counts structural changes, but an echo, reply or merge replaces a row in place.
     @Override public T set(int index, T line) {
         T old = super.set(index, line);
-        indexedAt = modCount - 1;
+        if (indexedAt == modCount && index == size() - 1 && indexed(old) && indexed(line)
+                && old.whisper() == line.whisper() && java.util.Objects.equals(old.whisperPartner(), line.whisperPartner())) {
+            String key = line.whisper() ? line.whisperPartner() : null;
+            var rows = new ArrayList<>(timelines.get(key));
+            rows.set(rows.size() - 1, line);
+            timelines.put(key, Collections.unmodifiableList(rows));
+        } else {
+            indexedAt = modCount - 1;
+        }
         return old;
     }
 

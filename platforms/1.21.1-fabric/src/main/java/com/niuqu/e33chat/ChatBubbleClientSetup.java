@@ -38,10 +38,11 @@ public class ChatBubbleClientSetup implements ClientModInitializer {
 
     public static ChatBubbleConfig config() { return config; }
 
-    public static void saveConfig(ChatBubbleConfig newConfig) {
-        config = newConfig;
+    public static boolean saveConfig(ChatBubbleConfig newConfig) {
         com.mojang.logging.LogUtils.getLogger().info("[e33chat] Saving config | soundPublic=" + newConfig.soundPublic() + " | soundSystem=" + newConfig.soundSystem());
-        ConfigManager.save(configPath, config);
+        if (!ConfigManager.save(configPath, newConfig)) return false;
+        config = newConfig;
+        return true;
     }
 
     @Override
@@ -73,13 +74,14 @@ public class ChatBubbleClientSetup implements ClientModInitializer {
                 }
             } else if (Files.exists(oldFlatPath)) {
                 config = ConfigManager.load(oldFlatPath);
-                ConfigManager.save(configPath, config);
-                try {
-                    Files.delete(oldFlatPath);
-                } catch (Exception e) {
-                    logger.warn("[e33chat] Legacy config cleanup failed", e);
+                if (ConfigManager.save(configPath, config)) {
+                    try {
+                        Files.delete(oldFlatPath);
+                    } catch (Exception e) {
+                        logger.warn("[e33chat] Legacy config cleanup failed", e);
+                    }
+                    logger.info("[e33chat] Migrated config from config/e33chat.json to config/e33chat/e33chat-client.json");
                 }
-                logger.info("[e33chat] Migrated config from config/e33chat.json to config/e33chat/e33chat-client.json");
             }
         }
         // Load is unconditional once the new path exists — the static field
@@ -99,12 +101,13 @@ public class ChatBubbleClientSetup implements ClientModInitializer {
         }
 
         ClientPlayNetworking.registerGlobalReceiver(ChatMetaPayload.ID, (payload, context) -> {
-            context.client().execute(() -> ChatMessageStore.applyChatMeta(
+            // Fabric already dispatches on the client thread. Requeueing lets vanilla chat overtake the quote.
+            ChatMessageStore.applyChatMeta(
                 payload.senderUUID(), payload.senderName(), payload.messageHash(),
-                payload.quoteSender(), payload.quoteContent(), payload.mentionTargets()));
+                payload.quoteSender(), payload.quoteContent(), payload.mentionTargets());
         });
         ClientPlayNetworking.registerGlobalReceiver(HistoryPayload.ID, (payload, context) -> {
-            context.client().execute(() -> ChatMessageStore.addHistoryMessages(payload.entries()));
+            ChatMessageStore.addHistoryMessages(payload.entries());
         });
         ClientPlayNetworking.registerGlobalReceiver(ConfigSyncPayload.ID, (payload, context) -> {
             context.client().execute(() -> ConfigSyncPayload.handle(payload));
@@ -132,6 +135,7 @@ public class ChatBubbleClientSetup implements ClientModInitializer {
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             com.niuqu.e33chat.render.PanelBackground.ensureLoaded();
             com.niuqu.e33chat.chat.GroupChannelState.reset();
+            ChatBubbleScreen.resetSession();
             com.niuqu.e33chat.store.ChatMessageStore.clearSeenPlayers();
             com.niuqu.e33chat.network.ClientHelloPayload.send();
         });

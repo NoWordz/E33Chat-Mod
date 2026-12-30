@@ -20,7 +20,7 @@ public final class UiTokens {
     public static int quoteHeight(int lineHeight, float scale) {
         return Math.max(1, (int)((lineHeight + SM) * scale));
     }
-    public static final int QUOTE_EXTRA = SM + TIGHT;
+    public static final int QUOTE_EXTRA = SM + HAIRLINE;
     public static final int QUOTE_ICON = 9, QUOTE_LABEL = TIGHT + QUOTE_ICON + XS;
     public static final int QUOTE_RESERVE = QUOTE_LABEL + XS;
     public static final int MENU_LABEL = MD + UiFeedback.ICON + MD + HAIRLINE;
@@ -53,7 +53,7 @@ public final class UiTokens {
     /** 头像与气泡/名字的间距（气泡和名字共用） */
     public static final int AVATAR_GAP = SM;
     public static final int MESSAGE_NAME_HEIGHT = 10;
-    public static final int AVATAR_NAME_GAP = LG;
+    public static final int AVATAR_NAME_GAP = AVATAR_GAP;
 
     // ---- 弹层动画时长（07 §1.4/§2.6：进入 200ms ease-out / 退出 150ms ease-in） ----
     public static final int POPUP_OPEN_MS = 190;

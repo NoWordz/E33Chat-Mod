@@ -219,6 +219,7 @@ class ComposerInteractionTest {
     }
 
     @Test void rejectedGroupOrWhisperCannotMatchTheNextPublicLine() {
+        assertNotEquals(QuoteRoute.key(null, "A", "B:C"), QuoteRoute.key(null, "A:B", "C"));
         String world = QuoteRoute.key(null, null, "OK");
         String group = QuoteRoute.key(null, "builders", "OK");
         String whisper = QuoteRoute.key("builders", null, "OK");

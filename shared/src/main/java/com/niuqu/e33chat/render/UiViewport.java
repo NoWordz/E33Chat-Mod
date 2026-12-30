@@ -3,6 +3,7 @@ package com.niuqu.e33chat.render;
 /** Immutable conversion at the Minecraft/EC boundary. One design unit is two pixels at 100%. */
 public record UiViewport(int width, int height, double pixels, float poseScale) {
     public static final int DEFAULT_PERCENT = 200;
+    private static final int MIN_PERCENT = 75, MAX_PERCENT = 250;
     private static final ThreadLocal<UiViewport> CURRENT = new ThreadLocal<>();
     // Keep on-disk percentages compatible. The editor displays framebuffer pixels per unit.
     public static String multiplier(int percent) {
@@ -11,11 +12,11 @@ public record UiViewport(int width, int height, double pixels, float poseScale) 
     public static int percent(String value) {
         String number = value.endsWith("x") ? value.substring(0, value.length()-1) : value;
         double scale = Double.parseDouble(number);
-        return scale >= 1.5 && scale <= 4 ? (int)Math.round(scale * 50) : -1;
+        return scale >= MIN_PERCENT / 50.0 && scale <= MAX_PERCENT / 50.0 ? (int)Math.round(scale * 50) : -1;
     }
     public static UiViewport fit(int w, int h, double gameScale, int percent) {
         // Only EC preferences set density. Window dimensions affect visible space only.
-        double pixels = Math.max(75, Math.min(200, percent)) / 50.0;
+        double pixels = Math.max(MIN_PERCENT, Math.min(MAX_PERCENT, percent)) / 50.0;
         return new UiViewport((int)Math.ceil(w / pixels), (int)Math.ceil(h / pixels), pixels, (float)(pixels / gameScale));
     }
     public double logical(double coordinate) { return coordinate / poseScale; }

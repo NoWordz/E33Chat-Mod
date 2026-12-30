@@ -114,7 +114,7 @@ public class GroupBrowserPanel {
             boolean hover = inside && !overLeave && mouseX >= px + UiTokens.SM && mouseX < px + w - UiTokens.SM
                 && mouseY >= rowY && mouseY < rowY + ROW_H;
             float level = feedback.level("group:" + name, UiFeedback.Family.ROW, hover, false);
-            RoundRectRenderer.inset(g, px+UiTokens.SM, rowY, px+w-UiTokens.SM, rowY+ROW_H, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, UiTokens.SM),
+            RoundRectRenderer.inset(g, px+UiTokens.SM, rowY, px+w-UiTokens.SM, rowY+ROW_H, UiFeedback.Family.ROW.radius,
                     c.popupItem(joined, level, alpha));
             UiLabel.draw(g, name, DesktopLabels.Style.LABEL, px+UiTokens.MD+UiTokens.HAIRLINE, rowY+ROW_H/2, w - 2 * UiTokens.ICON_INSET - (joined ? bw : 0),
                     ChatBubbleTheme.alphaBlend(c.textPrimary(), a255), false);
@@ -123,7 +123,7 @@ public class GroupBrowserPanel {
             if (joined) {
                 String leave = Component.translatable("e33chat.group.leave_btn").getString();
                 int leaveBg = c.dangerSurface(feedback.level("leave:" + name, UiFeedback.Family.ACTION, overLeave, false));
-                RoundRectRenderer.inset(g, bx, rowY+UiTokens.HAIRLINE, bx+bw, rowY+ROW_H-UiTokens.HAIRLINE, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, UiTokens.SM),
+                RoundRectRenderer.inset(g, bx, rowY+UiTokens.HAIRLINE, bx+bw, rowY+ROW_H-UiTokens.HAIRLINE, UiFeedback.Family.ACTION.radius,
                         ChatBubbleTheme.fade(leaveBg, alpha));
                 UiLabel.centered(g, leave, bx+bw/2, rowY+ROW_H/2, bw-UiTokens.SM, ChatBubbleTheme.alphaBlend(c.dangerText(leaveBg), a255));
                 leaveButtons.put(i, new int[]{bx, Math.max(y, rowY + UiTokens.HAIRLINE), bx + bw, Math.min(listBottom, rowY + ROW_H - UiTokens.HAIRLINE)});
@@ -141,7 +141,7 @@ public class GroupBrowserPanel {
         int inputW = w - 3 * UiTokens.SM - bw;
         boolean inputHover = mouseX >= px + UiTokens.SM && mouseX < px + UiTokens.SM + inputW
             && mouseY >= y && mouseY < y + INPUT_H;
-        RoundRectRenderer.card(g, px+UiTokens.SM, y, px+UiTokens.SM+inputW, y+INPUT_H, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, UiTokens.SM),
+        RoundRectRenderer.card(g, px+UiTokens.SM, y, px+UiTokens.SM+inputW, y+INPUT_H, UiFeedback.Family.FIELD.radius,
                 ChatBubbleTheme.fade(c.field(feedback.level("input", UiFeedback.Family.FIELD, inputHover, createInput.isFocused())), alpha));
         createInput.setX(px + UiTokens.MD);
         createInput.setY(y + UiTokens.COMPACT);
@@ -156,7 +156,7 @@ public class GroupBrowserPanel {
         int bx = px + w - bw - UiTokens.SM;
         boolean ready = !createInput.getValue().trim().isEmpty();
         boolean btnHover = ready && mouseX >= bx && mouseX < bx + bw && mouseY >= y && mouseY < y + INPUT_H;
-        RoundRectRenderer.control(g, bx, y, bx+bw, y+INPUT_H, UiTokens.innerRadius(UiTokens.SURFACE_RADIUS, UiTokens.SM),
+        RoundRectRenderer.control(g, bx, y, bx+bw, y+INPUT_H, UiFeedback.Family.ACTION.radius,
                 ChatBubbleTheme.alphaBlend(c.action(feedback.level("create", UiFeedback.Family.ACTION, btnHover, false), ready), a255));
         UiLabel.centered(g, create, bx+bw/2, y+INPUT_H/2, bw-UiTokens.SM, ChatBubbleTheme.alphaBlend(ready ? c.textPrimary() : c.textMuted(), a255));
         createBtn = new int[]{bx, y, bx + bw, y + INPUT_H};

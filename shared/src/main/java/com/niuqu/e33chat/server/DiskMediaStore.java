@@ -80,8 +80,13 @@ public final class DiskMediaStore {
     /** First chunk: validate size/quota and create the session. Null on success, else error reason. */
     public synchronized String beginUpload(long uploadId, String playerName, int totalChunks,
                                            long totalBytes, String contentType) {
+        return beginUpload(uploadId, playerName, totalChunks, totalBytes, contentType, CHUNK_BYTES);
+    }
+
+    synchronized String beginUpload(long uploadId, String playerName, int totalChunks,
+                                    long totalBytes, String contentType, int uploadChunkBytes) {
         if (totalBytes <= 0 || totalBytes > maxSingle) return "too large";
-        if (totalChunks < 1 || totalChunks > totalChunksFor(maxSingle)) return "bad chunks";
+        if (totalChunks < 1 || totalChunks > (maxSingle + uploadChunkBytes - 1) / uploadChunkBytes) return "bad chunks";
         if (dirSize() + totalBytes > quota) return "quota exceeded";
         try {
             Files.createDirectories(dir);

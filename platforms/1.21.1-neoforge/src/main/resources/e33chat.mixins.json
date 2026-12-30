@@ -6,6 +6,7 @@
   "refmap": "e33chat.refmap.json",
   "mixins": [],
   "client": [
+    "MinecraftClientMixin",
     "ChatComponentMixin",
     "ChatListenerMixin",
     "CommandSuggestionsMixin",

@@ -32,4 +32,25 @@ class QuarkEmotesTest {
         assertTrue(76 + p.dy() <= layout.field().y());
         assertTrue(p.contains(221 + p.dx(), 52 + p.dy()));
     }
+
+    @Test void tallGridFitsAboveTheEditorAndUsesScaledHitboxes() {
+        var layout = new ComposerLayout(0, 70, 213, false);
+        var top = new Box(351, 50, 24, 24);
+        var toggle = new Box(350, 200, 75, 20);
+        var p = QuarkEmotes.place(layout, toggle, List.of(top));
+        assertTrue(p.scale() < 1);
+        assertTrue(p.dy() + top.y() * p.scale() >= 0);
+        assertTrue(p.contains(p.dx() + 360 * p.scale(), p.dy() + 60 * p.scale()));
+        assertTrue(p.contains(p.dx() + 360 * p.scale(), p.dy() + 210 * p.scale()));
+        assertFalse(p.contains(p.dx() + 360 * p.scale(), p.dy() + 120 * p.scale()));
+    }
+
+    @Test void fractionalMouseCoordinatesMatchQuarkRenderPixels() {
+        var p = new QuarkEmotes.Placement(-100, -20, .5f, new Box(350, 200, 75, 20),
+                List.of(new Box(351, 50, 24, 24)));
+        assertEquals(350, p.localX(75.75));
+        assertFalse(p.contains(75.75, 6));
+        assertTrue(p.contains(76, 6));
+        assertFalse(p.contains(88, 6));
+    }
 }

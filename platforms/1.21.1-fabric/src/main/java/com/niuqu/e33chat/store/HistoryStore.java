@@ -199,7 +199,21 @@ public final class HistoryStore {
         String text = (String) obj.get(textKey);
         return text != null ? parseStyledText(text) : null;
     }
-static net.minecraft.registry.RegistryWrapper.WrapperLookup registries() {
+    // Capture the connection's lookup on the client thread, before a world switch.
+    private static final ThreadLocal<net.minecraft.registry.RegistryWrapper.WrapperLookup> workerLookup = new ThreadLocal<>();
+
+    static <T> java.util.function.Supplier<T> withRegistries(java.util.function.Supplier<T> task) {
+        var lookup = registries();
+        return () -> {
+            workerLookup.set(lookup);
+            try { return task.get(); }
+            finally { workerLookup.remove(); }
+        };
+    }
+
+    static net.minecraft.registry.RegistryWrapper.WrapperLookup registries() {
+        var captured = workerLookup.get();
+        if (captured != null) return captured;
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc != null) {
             var world = mc.world;

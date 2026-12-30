@@ -74,7 +74,7 @@ public final class ChatClassifier {
         int bestLen = 0;
         for (var info : online) {
             for (String cand : nameCandidates(info)) {
-                if (cand.length() >= 3 && cand.length() > bestLen && displayName.contains(cand)) {
+                if (cand.length() >= 3 && cand.length() > bestLen && com.niuqu.e33chat.store.EchoTracker.containsWholeName(displayName, cand)) {
                     best = info;
                     bestLen = cand.length();
                 }
@@ -112,11 +112,11 @@ public final class ChatClassifier {
         }
 
         if (key.equals("commands.message.display.outgoing")) {
-            if (ChatMessageStore.hasPendingWhisperEcho()) {
-                ChatMessageStore.consumeWhisperEcho();
-                ChatMessageStore.markSuppressCapture();
-                ChatMessageStore.debugLog(() -> "[e33chat] Key(whisper echo suppressed)");
-                return true;
+            if (args.length >= 2 && ChatMessageStore.hasPendingWhisperEcho()) {
+                String target = argAsComponent(args[0]).getString().replaceAll("§.", "").trim();
+                var info = resolveOnlinePlayer(target);
+                if (com.niuqu.e33chat.store.EchoTracker.suppressOutgoing(
+                        info == null ? target : info.getProfile().getName(), argAsComponent(args[1]).getString())) return true;
             }
             var player = MinecraftClient.getInstance().player;
             if (player != null && args.length >= 2) {

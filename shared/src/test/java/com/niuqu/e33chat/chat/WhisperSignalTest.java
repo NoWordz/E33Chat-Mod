@@ -36,4 +36,12 @@ class WhisperSignalTest {
     @Test void enPatternHandlesEmptyAndNullSafe() {
         assertFalse(WhisperSignal.EN.matcher("").find());
     }
+    @Test void flattenedWhispersUseTheHeaderOnly() {
+        assertEquals("River", WhisperSignal.senderZone(WhisperSignal.incomingHeader("River悄悄地对你说：你好")));
+        assertEquals("River", WhisperSignal.senderZone(WhisperSignal.incomingHeader("River whispers to you: hi")));
+        assertNull(WhisperSignal.incomingHeader("<River> whispers to you: hi"));
+        assertNull(WhisperSignal.incomingHeader("[私聊] River -> Sky: hi"));
+        assertNull(WhisperSignal.incomingHeader("Steve: River whispers to you: hi"));
+        assertEquals(new WhisperSignal.Outgoing("River", "hi"), WhisperSignal.outgoing("你悄悄地对River说：hi"));
+    }
 }

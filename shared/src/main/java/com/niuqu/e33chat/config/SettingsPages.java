@@ -5,12 +5,11 @@ import java.util.List;
 /** Each key appears on exactly one page; the loader's option registry owns its value. */
 final class SettingsPages {
     private SettingsPages() {}
-    static final List<String> DETAILS = List.of("chrome_opacity", "popup_opacity", "control_opacity", "rail_opacity", "card_opacity");
     static final List<String> TABS = List.of("alerts", "banners", "sounds");
     static final List<List<String>> NOTIFICATIONS = List.of(
         List.of("mention_banner_enabled", "mention_whisper_banner", "system_banner_enabled", "mention_require_at",
                 "own_mention_notify", "own_quote_notify", "own_whisper_notify"),
-        List.of("mention_banner_duration", "banner_max_stack", "banner_corner_radius", "banner_opacity",
+        List.of("banner_anim_style", "mention_banner_duration", "banner_max_stack", "banner_corner_radius", "banner_opacity",
                 "banner_offset_x", "banner_offset_y"),
         List.of("sound_volume", "mention_sound_enabled", "sound_whisper", "sound_system", "sound_public"));
     record Section(String title, List<String> keys) {}
@@ -25,8 +24,7 @@ final class SettingsPages {
                     "other_text_color")))),
         new Page("wallpaper", List.of(
             new Section("background", List.of("panel_bg_image", "panel_bg_opacity", "panel_bg_brightness")),
-            new Section("glass", List.of("glass", "blur_enabled", "blur_strength", "panel_opacity")),
-            new Section("opacity_details", DETAILS))),
+            new Section("glass", List.of("blur_enabled", "blur_strength", "panel_opacity")))),
         new Page("chat", List.of(
             new Section("msgdisplay", List.of("enabled", "system_chat_as_bubble", "anti_spam", "color_codes", "preserve_input",
                     "close_chat_on_send")),
@@ -45,7 +43,8 @@ final class SettingsPages {
             return switch (key) {
                 case "panel_width" -> !fullscreen;
                 case "panel_bg_opacity", "panel_bg_brightness" -> wallpaper;
-                case "blur_strength" -> blur;
+                case "blur_enabled", "panel_opacity" -> !wallpaper;
+                case "blur_strength" -> !wallpaper && blur;
                 case "hud_icon_x", "hud_icon_y" -> icon;
                 case "history_retention" -> history;
                 default -> true;

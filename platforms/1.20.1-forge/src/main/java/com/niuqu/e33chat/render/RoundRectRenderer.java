@@ -80,7 +80,7 @@ public class RoundRectRenderer {
         surface(g, x, y, x+w, y+h, radius, color, GlassMode.current().chrome());
     }
 
-    private static void surface(GuiGraphics g, int x, int y, int right, int bottom, float radius, int color, float alpha) {
+    public static void surface(GuiGraphics g, int x, int y, int right, int bottom, float radius, int color, float alpha) {
         int face = ChatBubbleTheme.fade(color, alpha);
         int lift = UiTokens.SHADOW_OFFSET_PANEL;
         int shadow = (int)(UiTokens.SHADOW_ALPHA_PANEL * alpha) << 24;
@@ -94,9 +94,9 @@ public class RoundRectRenderer {
         inset(g, x+2, cy-5, x+4, cy+5, 1, color);
     }
 
-    /** Chat cards have their own opacity, independent of the shell and action controls. */
+    /** Cards and controls share the same material. */
     public static void flatCard(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int argb) {
-        float opacity = com.niuqu.e33chat.config.ChatBubbleConfig.CARD_OPACITY.get() / 100f;
+        float opacity = GlassMode.current().control();
         inset(g, x1, y1, x2, y2, radius, ChatBubbleTheme.fade(argb, opacity));
     }
 
@@ -104,9 +104,6 @@ public class RoundRectRenderer {
         return com.niuqu.e33chat.config.ChatBubbleConfig.UI_RADIUS.get();
     }
 
-    private static float cardOpacity() {
-        return com.niuqu.e33chat.config.ChatBubbleConfig.CARD_OPACITY.get() / 100f;
-    }
 
     public static void field(GuiGraphics g, int x, int y, int w, int h, ChatBubbleTheme.Colors colors, float focus, float alpha) {
         var outer = new ComposerLayout.Box(x, y, w, h);
@@ -121,7 +118,7 @@ public class RoundRectRenderer {
     public static void card(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int argb) {
         var box = new ComposerLayout.Box(x1, y1, x2-x1, y2-y1);
         float corner = ControlPaint.radius(radius, cornerPreference(), box.w(), box.h());
-        ControlPaint.button(RoundRectRenderer::fill, g, box, corner, argb, cardOpacity());
+        ControlPaint.button(RoundRectRenderer::fill, g, box, corner, argb, GlassMode.current().control());
     }
 
     public static void control(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int argb) {
@@ -132,13 +129,17 @@ public class RoundRectRenderer {
         float corner = ControlPaint.radius(radius, cornerPreference(), box.w(), box.h());
         ControlPaint.button(RoundRectRenderer::fill, (ctx, bounds, curve, face, sheen) ->
                 draw(ctx, bounds.x(), bounds.y(), bounds.x()+bounds.w(), bounds.y()+bounds.h(), curve, face,
-                        false, false, 0, sheen), g, box, corner, argb, GlassMode.current().control(), level);
+                        false, 0, 0, sheen), g, box, corner, argb, GlassMode.current().control(), level);
     }
 
     /** Inset items share the parent shadow. */
     public static void inset(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int color) {
         float corner = radius < 0 ? radius : ControlPaint.radius(radius, cornerPreference(), x2-x1, y2-y1);
         fill(g, x1, y1, x2, y2, corner, color);
+    }
+
+    public static void bubble(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int argb, float mode) {
+        draw(g, x1, y1, x2, y2, radius, argb, false, mode, 0, 0);
     }
 
     public static void circular(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int argb) {
@@ -151,14 +152,14 @@ public class RoundRectRenderer {
 
     public static void conversation(GuiGraphics g, ComposerLayout.Box body, int color, int shell) {
         float radius = ComposerLayout.CONVERSATION_RADIUS;
-        draw(g, body.x(), body.y(), body.x()+body.w(), body.y()+body.h(), radius, color, false, false, shell, 0);
+        draw(g, body.x(), body.y(), body.x()+body.w(), body.y()+body.h(), radius, color, false, 0, shell, 0);
     }
 
     private static void draw(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int argb, boolean edge, boolean circular) {
-        draw(g, x1, y1, x2, y2, radius, argb, edge, circular, 0, 0);
+        draw(g, x1, y1, x2, y2, radius, argb, edge, circular ? 1f : 0f, 0, 0);
     }
 
-    private static void draw(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int argb, boolean edge, boolean circular, int shell, float sheen) {
+    private static void draw(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int argb, boolean edge, float mode, int shell, float sheen) {
         ShaderInstance sh = shader;
         if (x2 <= x1 || y2 <= y1 || ((argb | shell) >>> 24) == 0) return;
         radius = Math.min(radius, Math.min(x2 - x1, y2 - y1) / 2f);
@@ -180,7 +181,7 @@ public class RoundRectRenderer {
             (x2 - x1) / 2f * poseScale, (y2 - y1) / 2f * poseScale);
         sh.safeGetUniform("u_Radius").set(radius < 0 ? radius : radius * poseScale);
 
-        sh.safeGetUniform("u_Circular").set(circular ? 1f : 0f);
+        sh.safeGetUniform("u_Circular").set(mode);
         sh.safeGetUniform("u_Edge").set(edge ? 1f : 0f);
         sh.safeGetUniform("u_Shell").set((shell >> 16 & 255) / 255f, (shell >> 8 & 255) / 255f,
                 (shell & 255) / 255f, (shell >>> 24) / 255f);
@@ -195,7 +196,7 @@ public class RoundRectRenderer {
         // Save/restore the caller's blend state (GL hygiene, same as
         // ColoredTextureRenderer): an unconditional disableBlend at the end
         // would corrupt a caller that renders inside blend-off.
-        boolean blendWasEnabled = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
+        boolean blendWasEnabled = com.niuqu.e33chat.texture.ColoredTextureRenderer.blendEnabled();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.setShader(() -> sh);

@@ -10,10 +10,13 @@ final class QuarkEmotes {
     private Field toggle, buttons, visible, x, y, width, height;
     private boolean unavailable;
 
-    record Placement(int dx, int dy, Box anchor, List<Box> items) {
+    record Placement(int dx, int dy, float scale, Box anchor, List<Box> items) {
+        int localX(double x) { return (int) Math.floor((Math.floor(x) - dx) / scale); }
+        int localY(double y) { return (int) Math.floor((Math.floor(y) - dy) / scale); }
+
         boolean contains(double mx, double my) {
-            if (anchor.contains(mx - dx, my - dy)) return true;
-            for (Box item : items) if (item.contains(mx - dx, my - dy)) return true;
+            if (anchor.contains(localX(mx), localY(my))) return true;
+            for (Box item : items) if (item.contains(localX(mx), localY(my))) return true;
             return false;
         }
     }
@@ -33,8 +36,16 @@ final class QuarkEmotes {
         }
         // With subtitles on Quark expands downwards. Keep the last row above the editor.
         int bottom = anchor.y() + anchor.h();
-        for (Box item : items) bottom = Math.max(bottom, item.y() + item.h());
-        return new Placement(left - anchor.x(), top + anchor.h() - bottom, anchor, expanded ? items : List.of());
+        int first = anchor.y();
+        for (Box item : items) {
+            first = Math.min(first, item.y());
+            bottom = Math.max(bottom, item.y() + item.h());
+        }
+        // Quark builds its grid in vanilla GUI units. Fit the whole grid even at a larger chat scale.
+        int baseline = top + anchor.h();
+        float scale = Math.min(1f, Math.max(1, baseline - ComposerLayout.GAP) / (float) (bottom - first));
+        return new Placement(left - Math.round(anchor.x() * scale), baseline - Math.round(bottom * scale),
+                scale, anchor, expanded ? items : List.of());
     }
 
     Placement locate(Object renderer, ComposerLayout layout) {

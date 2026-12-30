@@ -58,7 +58,6 @@ public class ChatBubbleConfigScreen extends Screen {
     private final int[] notificationOffsets = new int[3];
     private String playerDraft = "";
     private TextFieldWidget playerInput;
-    private GlassButton glassButton;
     private GlassButton addPlayer;
     private static final String SETTINGS = "e33chat.config.";
 
@@ -175,15 +174,15 @@ public class ChatBubbleConfigScreen extends Screen {
         for (Tracked t : tracked) t.revert();
     }
 
-    private void saveAll() {
-        ChatBubbleClientSetup.saveConfig(new ChatBubbleConfig(
+    private boolean saveAll(List<String> cleaned) {
+        return ChatBubbleClientSetup.saveConfig(new ChatBubbleConfig(
             enabled, theme.name().toLowerCase(java.util.Locale.ROOT), redDotEnabled, hideChatIcon, hudIconX, hudIconY, animationEnabled,
             systemChatAsBubble, antiSpam,
             chatHistoryEnabled, historyRetentionDays, timeSeparatorMinutes,
             panelWidth, sidebarWidth, uiRadius, uiScale, panelFullscreen, twelveHour, bubbleCornerRadius, ownBubbleColor, otherBubbleColor, ownTextColor, otherTextColor,
             soundPublic, soundSystem, soundWhisper, debugLog, preserveInput, colorCodes,
             sidebarHidePatterns,
-            blockedPlayers,
+            cleaned,
             ChatBubbleClientSetup.config().quickChatPhrases(),
             mentionBannerEnabled, systemBannerEnabled, mentionBannerDuration, mentionSoundEnabled, mentionRequireAt, mentionWhisperBanner,
             blurEnabled, panelOpacity, soundVolume, ownMentionNotify, ownQuoteNotify, ownWhisperNotify, bannerCornerRadius,
@@ -353,7 +352,7 @@ public class ChatBubbleConfigScreen extends Screen {
     // / 色板点击全部由注册表派生，杜绝手写清单漂移。
     // Fabric 无 ModConfigSpec：Ref 是字段的 getter/setter 对（Screen 的 mutable copies）。
     // 注册表引实例字段，故非 static；lambda 惰性求值，loadFromConfig 前只建引用。
-    private enum Kind { BOOL, SLIDER, HEX, TEXT, PATTERN, ENUM_CYCLE, GLASS, THEME_CYCLE, TIME_SEP, BG_IMAGE }
+    private enum Kind { BOOL, SLIDER, HEX, TEXT, PATTERN, ENUM_CYCLE, THEME_CYCLE, TIME_SEP, BG_IMAGE }
 
     private record Ref<T>(java.util.function.Supplier<T> getter, java.util.function.Consumer<T> setter) {
         static Ref<Boolean> b(java.util.function.BooleanSupplier g, java.util.function.Consumer<Boolean> s) {
@@ -404,20 +403,14 @@ public class ChatBubbleConfigScreen extends Screen {
 
     private final java.util.Map<String, OptionDef> options = List.of(
             OptionDef.themeCycle("e33chat.config.theme", new Ref<>(() -> theme, v -> theme = v)),
-            OptionDef.slider("e33chat.config.ui_scale", Ref.i(() -> uiScale, v -> uiScale = v), 75, 200),
+            OptionDef.slider("e33chat.config.ui_scale", Ref.i(() -> uiScale, v -> uiScale = v), 75, 250),
             OptionDef.slider("e33chat.config.panel_width", Ref.i(() -> panelWidth, v -> panelWidth = v), 400, 1600),
             OptionDef.slider("e33chat.config.sidebar_width", Ref.i(() -> sidebarWidth, v -> sidebarWidth = v), 88, 320),
             OptionDef.bool("e33chat.config.panel_fullscreen", Ref.b(() -> panelFullscreen, v -> panelFullscreen = v)),
-            new OptionDef("e33chat.config.glass", Kind.GLASS, new Ref<>(() -> glassMode, v -> glassMode = v), 0, 0, null),
             OptionDef.bool("e33chat.config.blur_enabled", Ref.b(() -> blurEnabled, v -> blurEnabled = v)),
             OptionDef.slider("e33chat.config.blur_strength", Ref.i(() -> blurStrength, v -> blurStrength = v), 0, 300),
             OptionDef.slider("e33chat.config.ui_radius", Ref.i(() -> uiRadius, v -> uiRadius = v), 0, 30),
             OptionDef.slider("e33chat.config.panel_opacity", Ref.i(() -> panelOpacity, v -> panelOpacity = v), 0, 100),
-            OptionDef.slider("e33chat.config.chrome_opacity", Ref.i(() -> chromeOpacity, v -> chromeOpacity = v), 0, 100),
-            OptionDef.slider("e33chat.config.popup_opacity", Ref.i(() -> popupOpacity, v -> popupOpacity = v), 0, 100),
-            OptionDef.slider("e33chat.config.control_opacity", Ref.i(() -> controlOpacity, v -> controlOpacity = v), 0, 100),
-            OptionDef.slider("e33chat.config.rail_opacity", Ref.i(() -> railOpacity, v -> railOpacity = v), 0, 100),
-            OptionDef.slider("e33chat.config.card_opacity", Ref.i(() -> cardOpacity, v -> cardOpacity = v), 70, 100),
             OptionDef.bgImage("e33chat.config.panel_bg_image", Ref.s(() -> panelBgImage, v -> panelBgImage = v)),
             OptionDef.slider("e33chat.config.panel_bg_opacity", Ref.i(() -> panelBgOpacity, v -> panelBgOpacity = v), 0, 100),
             OptionDef.slider("e33chat.config.panel_bg_brightness", Ref.i(() -> panelBgBrightness, v -> panelBgBrightness = v), 0, 100),
@@ -451,6 +444,7 @@ public class ChatBubbleConfigScreen extends Screen {
             OptionDef.slider("e33chat.config.mention_banner_duration", Ref.i(() -> mentionBannerDuration, v -> mentionBannerDuration = v), 2, 10),
             OptionDef.slider("e33chat.config.banner_max_stack", Ref.i(() -> bannerMaxStack, v -> bannerMaxStack = v), 1, 5),
             OptionDef.slider("e33chat.config.banner_corner_radius", Ref.i(() -> bannerCornerRadius, v -> bannerCornerRadius = v), 0, 30),
+            OptionDef.enumCycle("e33chat.config.banner_anim_style", Ref.s(() -> bannerAnimStyle, v -> bannerAnimStyle = v)),
             OptionDef.slider("e33chat.config.banner_opacity", Ref.i(() -> bannerOpacity, v -> bannerOpacity = v), 0, 100),
             OptionDef.slider("e33chat.config.banner_offset_x", Ref.i(() -> bannerOffsetX, v -> bannerOffsetX = v), -500, 500),
             OptionDef.slider("e33chat.config.banner_offset_y", Ref.i(() -> bannerOffsetY, v -> bannerOffsetY = v), -500, 500),
@@ -470,12 +464,15 @@ public class ChatBubbleConfigScreen extends Screen {
 
     private boolean notifications() { return SettingsPages.ALL.get(selectedCat).name().equals("notify"); }
 
-    private boolean showOpacityDetails;
     private int contentHeight;
 
+    private boolean wallpaperFailed;
+
     private void buildCats() {
+        com.niuqu.e33chat.render.PanelBackground.ensureLoaded(panelBgImage);
+        wallpaperFailed = com.niuqu.e33chat.render.PanelBackground.failed();
         var visibility = new SettingsPages.Visibility(
-                panelFullscreen, !panelBgImage.isBlank(), blurEnabled, !hideChatIcon, chatHistoryEnabled);
+                panelFullscreen, !panelBgImage.isBlank() && !wallpaperFailed, blurEnabled, !hideChatIcon, chatHistoryEnabled);
         cats = new ArrayList<>();
         for (var page : SettingsPages.ALL) {
             List<Opt> opts = new ArrayList<>();
@@ -485,16 +482,8 @@ public class ChatBubbleConfigScreen extends Screen {
                 }
             }
             for (var section : page.sections()) {
-                if (section.title().equals("opacity_details")) {
-                    opts.add(new Opt(SETTINGS + "opacity_details", y -> new GlassButton(this::c,
-                            Text.translatable(SETTINGS + (showOpacityDetails ? "collapse" : "expand")), b -> {
-                                showOpacityDetails = !showOpacityDetails;
-                                rebuild();
-                            }, inputX, y, inputWidth, 20), null));
-                    if (!showOpacityDetails) continue;
-                } else {
-                    opts.add(Opt.header(SETTINGS + "section." + section.title()));
-                }
+                if (section.keys().stream().noneMatch(visibility::shows)) continue;
+                opts.add(Opt.header(SETTINGS + "section." + section.title()));
                 for (String key : section.keys()) {
                     if (visibility.shows(key)) opts.add(optOf(options.get(SETTINGS + key)));
                 }
@@ -580,17 +569,6 @@ public class ChatBubbleConfigScreen extends Screen {
                 Ref<String> r = (Ref<String>) d.ref();
                 yield new Opt(d.key(), y -> mkStyleButton(y, r.getter(), r.setter()), d.previewColor(), d.ref());
             }
-            case GLASS -> new Opt(d.key(), y -> glassButton = new GlassButton(this::c, Text.translatable(GlassMode.Layers.percent(panelOpacity, chromeOpacity, popupOpacity, controlOpacity, railOpacity).key()), button -> {
-                var current = glassMode;
-                var next = GlassMode.Layers.percent(panelOpacity, chromeOpacity, popupOpacity, controlOpacity, railOpacity).nextPreset(current);
-                glassMode = next;
-                panelOpacity = Math.round(next.canvas * 100);
-                chromeOpacity = Math.round(next.chrome * 100);
-                popupOpacity = Math.round(next.popup * 100);
-                controlOpacity = Math.round(next.control * 100);
-                railOpacity = Math.round(next.rail * 100);
-                rebuild();
-            }, inputX, y, inputWidth, 20), null, d.ref());
             case THEME_CYCLE -> new Opt(d.key(), null, this::themeButtons, 1, d.previewColor(), d.ref());
             case TIME_SEP -> new Opt(d.key(), this::mkTimeSepButton, d.previewColor(), d.ref());
             case BG_IMAGE -> new Opt(d.key(), null, y -> mkBgImageWidgets(y, (Ref<String>) d.ref()),
@@ -721,12 +699,12 @@ public class ChatBubbleConfigScreen extends Screen {
     // Animation style cycle buttons (SLIDE → FADE → ZOOM → NONE → ...)
     private ButtonWidget mkStyleButton(int y, java.util.function.Supplier<String> getter, java.util.function.Consumer<String> setter) {
         return new GlassButton(this::c,
-            Text.translatable("e33chat.config.anim_style." + getter.get()),
+            Text.translatable("e33chat.config.anim_style." + AnimationStyle.parse(getter.get()).name().toLowerCase(java.util.Locale.ROOT)),
             btn -> {
                 AnimationStyle[] values = AnimationStyle.values();
-                int next = (java.util.Arrays.asList(values).indexOf(AnimationStyle.valueOf(getter.get().toUpperCase())) + 1) % values.length;
+                int next = (java.util.Arrays.asList(values).indexOf(AnimationStyle.parse(getter.get())) + 1) % values.length;
                 setter.accept(values[next].name().toLowerCase(java.util.Locale.ROOT));
-                btn.setMessage(Text.translatable("e33chat.config.anim_style." + getter.get()));
+                btn.setMessage(Text.translatable("e33chat.config.anim_style." + AnimationStyle.parse(getter.get()).name().toLowerCase(java.util.Locale.ROOT)));
             }
         , inputX, y, inputWidth, 20);
     }
@@ -813,7 +791,6 @@ public class ChatBubbleConfigScreen extends Screen {
         @Override
         protected void applyValue() {
             setter.accept((int) Math.round(min + value * (max - min)));
-            if (glassButton != null) glassButton.setMessage(Text.translatable(GlassMode.Layers.percent(panelOpacity, chromeOpacity, popupOpacity, controlOpacity, railOpacity).key()));
         }
 
         @Override
@@ -859,13 +836,13 @@ public class ChatBubbleConfigScreen extends Screen {
                 com.niuqu.e33chat.compat.NativeFileDialog.pickImage(f -> {
                     if (f == null || !f.isFile()) return;
                     ref.setter().accept(new ClientAssets(client.runDirectory.toPath()).wallpaper(f.getAbsolutePath()));
-                    client.setScreen(new com.niuqu.e33chat.ui.PanelCropScreen(this, panelBgImage, panelBgCrop, panelWidth, panelFullscreen, panelBgOpacity, panelBgBrightness, v -> panelBgCrop = v));
+                    client.setScreen(new com.niuqu.e33chat.ui.PanelCropScreen(this, panelBgImage, panelBgCrop, panelWidth, panelFullscreen, panelBgOpacity, panelBgBrightness, c(), v -> panelBgCrop = v));
                 }), inputX, y, inputWidth, 20));
             return out;
         }
         int half = (inputWidth - UiTokens.SM) / 2;
         out.add(new GlassButton(this::c, Text.translatable("e33chat.config.panel_bg_adjust"), b ->
-            client.setScreen(new com.niuqu.e33chat.ui.PanelCropScreen(this, panelBgImage, panelBgCrop, panelWidth, panelFullscreen, panelBgOpacity, panelBgBrightness, v -> panelBgCrop = v)), inputX, y, half, 20));
+            client.setScreen(new com.niuqu.e33chat.ui.PanelCropScreen(this, panelBgImage, panelBgCrop, panelWidth, panelFullscreen, panelBgOpacity, panelBgBrightness, c(), v -> panelBgCrop = v)), inputX, y, half, 20));
         out.add(new GlassButton(this::c, Text.translatable("e33chat.config.panel_bg_clear"), b -> {
             ref.setter().accept("");
             // Framing belongs to the picture; dropping the picture drops it too.
@@ -955,6 +932,7 @@ public class ChatBubbleConfigScreen extends Screen {
 
     @Override public void tick() {
         super.tick();
+        if (wallpaperFailed != com.niuqu.e33chat.render.PanelBackground.failed()) rebuild();
         if (slide.finished(net.minecraft.util.Util.getMeasuringTimeMs())) client.setScreen(lastScreen);
     }
 
@@ -970,7 +948,7 @@ public class ChatBubbleConfigScreen extends Screen {
         RoundRectRenderer.fill(g, layout.panelLeft(), layout.panelTop(), layout.navRight(), layout.panelBottom(), paneRadius, GlassMode.current().surface(colors.sidebarBg()));
         RoundRectRenderer.fill(g, layout.contentLeft(), layout.panelTop(), layout.panelRight(), layout.panelBottom(), paneRadius, GlassMode.current().content(colors.panelBg()));
         int changed = changeCount();
-        UiLabel.draw(g, title.getString(), Style.HEADING, treeX+UiTokens.TIGHT, layout.titleY(),
+        UiLabel.draw(g, saveFailed ? Text.translatable("e33chat.config.save_failed").getString() : title.getString(), Style.HEADING, treeX+UiTokens.TIGHT, layout.titleY(),
             changed == 0 ? layout.width()-UiTokens.MARGIN : layout.width()-122, colors.configTitle(), false);
         if (changed > 0)
             UiLabel.draw(g, Text.translatable("e33chat.config.changed", changed).getString(), Style.META,
@@ -1074,9 +1052,9 @@ public class ChatBubbleConfigScreen extends Screen {
         int mx = optLabelX + area - w;
         int h = layout.sampleHeight();
         int ownTop = top + layout.ownSampleY();
-        RoundRectRenderer.circular(g, optLabelX, top, optLabelX+w, top+h, rad, other);
+        RoundRectRenderer.bubble(g, optLabelX, top, optLabelX+w, top+h, rad, other, com.niuqu.e33chat.render.BubbleLayout.mode(false, false, false, 0));
         UiLabel.centered(g, otherMsg.getString(), optLabelX+w/2, top+h/2, w-UiTokens.LG, otherT);
-        RoundRectRenderer.circular(g, mx, ownTop, mx+w, ownTop+h, rad, own);
+        RoundRectRenderer.bubble(g, mx, ownTop, mx+w, ownTop+h, rad, own, com.niuqu.e33chat.render.BubbleLayout.mode(true, false, false, 0));
         UiLabel.centered(g, ownMsg.getString(), mx+w/2, ownTop+h/2, w-UiTokens.LG, ownT);
     }
 
@@ -1345,11 +1323,15 @@ public class ChatBubbleConfigScreen extends Screen {
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
+    private boolean saveFailed;
+
     private void doClose() {
         var names = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
-        blockedPlayers.removeIf(name -> name.isBlank() || !names.add(name.trim()));
-        saveAll();
-        ChatMessageStore.purgeBlocked(blockedPlayers);
+        var cleaned = new ArrayList<>(blockedPlayers);
+        cleaned.removeIf(name -> name.isBlank() || !names.add(name.trim()));
+        saveFailed = !saveAll(cleaned);
+        if (saveFailed) return;
+        ChatMessageStore.purgeBlocked(cleaned);
         // 纹理走 drawTexture(Identifier) 懒加载，配置改动无需重新烘焙
         returnToParent();
     }

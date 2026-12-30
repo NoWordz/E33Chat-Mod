@@ -18,3 +18,4 @@ out/
 classes/
 .vscode/
 .superpowers/
+__pycache__/

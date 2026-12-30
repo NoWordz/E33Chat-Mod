@@ -42,6 +42,11 @@ public enum GlassMode {
         public int content(int color) { return ChatBubbleTheme.fade(color, canvas); }
     }
 
+    /** Legacy per-control settings remain readable, but no longer override the material families. */
+    public static Layers chat(int panelOpacity) {
+        return new Layers(panelOpacity / 100f, DEFAULT.chrome, DEFAULT.popup, DEFAULT.control, DEFAULT.rail);
+    }
+
     public Layers layers() { return new Layers(canvas, chrome, popup, control, rail); }
     private static final ThreadLocal<Layers> CURRENT = ThreadLocal.withInitial(DEFAULT::layers);
     public static Layers current() { return CURRENT.get(); }

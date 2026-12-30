@@ -171,18 +171,20 @@ public class ChatComponentMixin {
         // (quote replies travel as plain chat, so the echo's quoted flag is their
         // only rewrite signal). meta is trusted here (freshly consumed) and carries
         // the server-decorated name + content, e.g. "[称号]E33EPUS" / "1234533425".
-        EchoTracker.EchoMatch echo = ChatMessageStore.consumeEchoIfSenderMatches(meta.senderUUID(), meta.senderName(), text);
+        String body = meta.rawContent().getString();
+        var self = net.minecraft.client.MinecraftClient.getInstance().player;
+        EchoTracker.EchoMatch echo = meta.isSystem() ? new EchoTracker.EchoMatch(false, false)
+            : !meta.whisper() ? ChatMessageStore.consumeEchoIfSenderMatches(meta.senderUUID(), meta.senderName(), body)
+            : self != null && EchoTracker.sameIdentity(self.getUuid(), self.getName().getString(), meta.senderUUID(), meta.rawPlayerName())
+                ? EchoTracker.matchWhisper(meta.whisperPartner(), body) : new EchoTracker.EchoMatch(false, false);
         if (echo.matched()) {
+            if (!meta.whisper()) EchoTracker.discardEchoQuote(body, meta.senderUUID(), meta.rawPlayerName());
             if (meta.whisper() || echo.quoted()) {
                 ci.cancel();
                 repostToVanilla(meta.senderName(), ChatMessageStore.extractWhisperContent(text, meta), echo.quoted());
             } else {
                 rewriteVanillaImageCode(finalComponent, ci);
             }
-            return;
-        }
-        if (ChatMessageStore.consumeEchoBySystemChat(text).matched()) {
-            rewriteVanillaImageCode(finalComponent, ci);
             return;
         }
 

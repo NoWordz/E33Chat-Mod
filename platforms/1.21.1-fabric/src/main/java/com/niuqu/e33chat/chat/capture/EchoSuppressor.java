@@ -2,7 +2,6 @@ package com.niuqu.e33chat.chat.capture;
 
 import com.niuqu.e33chat.chat.WhisperSignal;
 import com.niuqu.e33chat.store.ChatMessageStore;
-import net.minecraft.client.MinecraftClient;
 
 /**
  * Outgoing whisper-echo suppression decision (the text-path branch that runs
@@ -18,36 +17,11 @@ public final class EchoSuppressor {
 
     /** @return true when sysText is our own outgoing whisper echo and was suppressed. */
     public static boolean trySuppressOutgoingEcho(String sysText) {
-        boolean hasEchoFlag = ChatMessageStore.hasPendingWhisperEcho();
-        boolean hasKw = WhisperSignal.containsZh(sysText)
-            || WhisperSignal.EN.matcher(sysText.toLowerCase()).find();
-        ChatMessageStore.debugLog(() -> "[e33chat] System(echo check) | text='" + sysText + "' | flag=" + hasEchoFlag + " | kw=" + hasKw);
-        if (hasEchoFlag && hasKw) {
-            var player = MinecraftClient.getInstance().player;
-            boolean otherPlayerFound = false;
-            if (player != null && player.networkHandler != null) {
-                String myName = player.getName().getString();
-                String skipTarget = ChatMessageStore.getPendingWhisperTarget();
-                for (var info : player.networkHandler.getPlayerList()) {
-                    for (String cand : ChatClassifier.nameCandidates(info)) {
-                        if (cand.equals(myName) || cand.isEmpty()) continue;
-                        if (cand.equals(skipTarget)) continue;
-                        int idx = sysText.indexOf(cand);
-                        if (idx >= 0 && idx < 30) {
-                            otherPlayerFound = true;
-                            break;
-                        }
-                    }
-                    if (otherPlayerFound) break;
-                }
-            }
-            if (!otherPlayerFound) {
-                ChatMessageStore.consumeWhisperEcho();
-                ChatMessageStore.markSuppressCapture();
-                ChatMessageStore.debugLog(() -> "[e33chat] System(echo suppressed) | text='" + sysText + "'");
-                return true;
-            }
-        }
-        return false;
+        if (!ChatMessageStore.hasPendingWhisperEcho()) return false;
+        var out = WhisperSignal.outgoing(sysText.replaceAll("§.", "").trim());
+        if (out == null) return false;
+        net.minecraft.client.network.PlayerListEntry info = ChatClassifier.resolveOnlinePlayer(out.target());
+        return com.niuqu.e33chat.store.EchoTracker.suppressOutgoing(
+            info == null ? out.target() : info.getProfile().getName(), out.body());
     }
 }

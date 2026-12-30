@@ -90,13 +90,54 @@ public class ChatBubbleMod {
         if (config != null) config.save();
     }
 
-    // ForgeConfigSpec.set() only writes the in-memory nightconfig — the config
-    // screen must explicitly save() or changes vanish on restart
+    // Forge may autosave on set. Explicitly flush and report any failure at confirmation.
     private static ModConfig clientConfig;
 
-    public static void saveClientConfig() {
+    public static <T> boolean saveOption(net.minecraftforge.common.ForgeConfigSpec.ConfigValue<T> key, T value) {
+        T original = key.get();
+        return saveEdit(() -> key.set(value), () -> key.set(original));
+    }
+
+    public static void savePanelWidth(int width) {
+        int original = ChatBubbleConfig.PANEL_WIDTH.get();
+        boolean fullscreen = ChatBubbleConfig.PANEL_FULLSCREEN.get();
+        saveEdit(() -> {
+            ChatBubbleConfig.PANEL_WIDTH.set(width);
+            ChatBubbleConfig.PANEL_FULLSCREEN.set(false);
+        }, () -> {
+            ChatBubbleConfig.PANEL_WIDTH.set(original);
+            ChatBubbleConfig.PANEL_FULLSCREEN.set(fullscreen);
+        });
+    }
+
+    private static boolean saveEdit(Runnable apply, Runnable restore) {
+        try {
+            apply.run();
+            if (saveClientConfig()) return true;
+        } catch (com.electronwill.nightconfig.core.io.WritingException e) {
+            com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Failed to apply config option", e);
+        }
+        try {
+            restore.run();
+        } catch (com.electronwill.nightconfig.core.io.WritingException e) {
+            com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Failed to restore config option", e);
+        }
+        return false;
+    }
+
+    public static boolean saveClientConfig() {
         ModConfig config = clientConfig;
-        if (config != null) config.save();
+        if (config == null || config.getConfigData() == null) {
+            com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Client config is not loaded, cannot save");
+            return false;
+        }
+        try {
+            config.save();
+            return true;
+        } catch (com.electronwill.nightconfig.core.io.WritingException e) {
+            com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Failed to save {}", config.getFileName(), e);
+            return false;
+        }
     }
 
     private static void resyncIfServerConfig(ModConfigEvent event) {

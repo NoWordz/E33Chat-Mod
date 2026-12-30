@@ -35,11 +35,6 @@ propsFile.withReader('UTF-8') { repoProps.load(it) }
     ext[k] = repoProps.getProperty(k)
 }
 ext.maven_group = repoProps.getProperty('mod_group_id')   // Fabric 侧一直叫 maven_group
-['curseforge_project_id', 'modrinth_project_id'].each { k ->
-    if (repoProps.containsKey(k)) {
-        ext[k] = repoProps.getProperty(k)
-    }
-}
 ext.e33chatRepoRoot = repoRoot
 
 // ---- 2. 本目标是哪一个 ----

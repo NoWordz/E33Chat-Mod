@@ -148,13 +148,8 @@ public class ChatBubbleMod implements ModInitializer {
         });
 
         ServerPlayNetworking.registerGlobalReceiver(QuoteSyncPayload.ID, (payload, context) -> {
-            ServerPlayerEntity player = context.player();
-            context.server().execute(() -> {
-                String messageHash = payload.messageHash();
-                pendingQuotes.put(player.getUuid(),
-                    new QuotePending(payload.quotedSenderName(), payload.quotedContent(), messageHash,
-                        System.currentTimeMillis()));
-            });
+            pendingQuotes.put(context.player().getUuid(), new QuotePending(payload.quotedSenderName(),
+                payload.quotedContent(), payload.messageHash(), System.currentTimeMillis()));
         });
 
         ServerPlayNetworking.registerGlobalReceiver(ClientHelloPayload.ID, (payload, context) -> {
@@ -198,7 +193,7 @@ public class ChatBubbleMod implements ModInitializer {
 
             QuotePending quote = takeQuote(sender.getUuid());
             if (quote != null && !com.niuqu.e33chat.QuoteRoute.key(null, null, rawText).equals(quote.messageHash())) quote = null;
-            String messageHash = String.valueOf(rawText.hashCode());
+            String messageHash = "next:world:" + rawText;
             String quoteSender = quote != null ? quote.quotedSenderName() : "";
             String quoteContent = quote != null ? quote.quotedContent() : "";
 
@@ -249,7 +244,7 @@ public class ChatBubbleMod implements ModInitializer {
 
             try {
                 if (!historyEnabled) return;
-                List<HistoryPayload.HistoryEntry> snapshot = snapshotHistory();
+                List<HistoryPayload.HistoryEntry> snapshot = snapshotHistory(handler.player.getUuid());
                 if (!snapshot.isEmpty()) {
                     ServerPlayNetworking.send(handler.player, new HistoryPayload(snapshot));
                 }
@@ -265,7 +260,10 @@ public class ChatBubbleMod implements ModInitializer {
         // Drop the per-world media store on server stop so the next world (which may
         // be a different save directory) lazily rebuilds it against its own path;
         // also discard any in-flight upload sessions and their temp files.
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(
+            server -> com.niuqu.e33chat.server.MediaService.tick());
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            com.niuqu.e33chat.server.MediaService.stop();
             DiskMediaStore s = mediaStore;
             if (s != null) s.discardAllUploads();
             mediaStore = null;
@@ -283,6 +281,7 @@ public class ChatBubbleMod implements ModInitializer {
         // Discard a leaving player's in-flight upload session (and temp file).
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             DiskMediaStore s = mediaStore;
+            com.niuqu.e33chat.server.MediaService.disconnect(handler.player);
             if (s != null) s.discardUploadsFor(handler.player.getName().getString());
             com.niuqu.e33chat.server.GroupManager.onPlayerLoggedOut(handler.player.getUuid());
         });
@@ -304,7 +303,7 @@ public class ChatBubbleMod implements ModInitializer {
         QuotePending quote = takeQuote(sender.getUuid());
         if (quote == null || !com.niuqu.e33chat.QuoteRoute.key(parts[1], null, parts[2]).equals(quote.messageHash())) return;
         ChatMetaPayload meta = new ChatMetaPayload(sender.getUuid(), sender.getName().getString(),
-            String.valueOf(parts[2].hashCode()), quote.quotedSenderName(), quote.quotedContent(), Collections.emptyList());
+            "next:dm:" + parts[2], quote.quotedSenderName(), quote.quotedContent(), Collections.emptyList());
         ServerPlayerEntity recipient = source.getServer().getPlayerManager().getPlayer(parts[1]);
         if (recipient != null && ServerPlayNetworking.canSend(recipient, ChatMetaPayload.ID)) {
             ServerPlayNetworking.send(recipient, meta);
@@ -383,9 +382,16 @@ public class ChatBubbleMod implements ModInitializer {
     }
 
     /** Locked copy-on-write snapshot; the encoder never sees the live deque. */
-    private static List<HistoryPayload.HistoryEntry> snapshotHistory() {
+    public static void forgetGroupHistory(String group) {
         synchronized (HISTORY_LOCK) {
-            return new ArrayList<>(historyBuffer);
+            historyBuffer.removeIf(row -> group.equals(row.group()));
+        }
+    }
+
+    private static List<HistoryPayload.HistoryEntry> snapshotHistory(java.util.UUID recipient) {
+        synchronized (HISTORY_LOCK) {
+            return historyBuffer.stream().filter(row -> row.group() == null || row.group().isEmpty()
+                || com.niuqu.e33chat.server.GroupManager.isMember(row.group(), recipient)).toList();
         }
     }
 

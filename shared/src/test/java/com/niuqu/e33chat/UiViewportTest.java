@@ -13,7 +13,7 @@ class UiViewportTest {
     }
 
     @Test void editorRoundTripsSavedZoomIndependentlyOfGameScale() {
-        for (int saved = 75; saved <= 200; saved++)
+        for (int saved = 75; saved <= 250; saved++)
             assertEquals(saved, UiViewport.percent(UiViewport.multiplier(saved)));
         assertEquals("4x", UiViewport.multiplier(200));
         for (int gui = 1; gui <= 6; gui++)
@@ -24,6 +24,23 @@ class UiViewportTest {
                 assertEquals(4.0, v.pixels());
                 assertEquals(56, 14 * v.poseScale() * gui, .001);
             }
+    }
+    @Test void fiveTimesZoomMatchesRenderingAndPointerCoordinates() {
+        assertEquals("5x", UiViewport.multiplier(250));
+        assertEquals(250, UiViewport.percent("5"));
+        assertEquals(-1, UiViewport.percent("5.01x"));
+        assertEquals(-1, UiViewport.percent("1.49x"));
+        assertEquals(4.02, UiViewport.fit(1920, 1080, 2, 201).pixels());
+        assertEquals(5.0, UiViewport.fit(1920, 1080, 2, 251).pixels());
+        for (int gui = 1; gui <= 6; gui++) {
+            var view = UiViewport.fit(1920, 1080, gui, 250);
+            assertEquals(384, view.width());
+            assertEquals(216, view.height());
+            assertEquals(5.0, view.poseScale() * gui, .001);
+            assertEquals(60, view.pointer(300 / gui));
+            // One GUI unit spans six physical pixels at scale 6, crossing two design units.
+            assertEquals(gui == 6 ? 58 : 59, view.pointer(300 / gui - 1));
+        }
     }
     @Test void gameScaleDoesNotChangePhysicalPlacementOrHitTests() {
         for (int scale = 1; scale <= 4; scale++) {

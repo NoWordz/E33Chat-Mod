@@ -78,13 +78,17 @@ public final class UiLabel {
     public static float advance(int cp, boolean bold) { return CACHE.advance(cp, bold); }
     public static void clear() { CACHE.clear(); }
     public static void draw(GuiGraphics g, String text, Style style, int x, int centerY, int limit, int argb, boolean right) {
+        draw(g, text, style, x, centerY, limit, argb, right, true);
+    }
+
+    public static void draw(GuiGraphics g, String text, Style style, int x, int centerY, int limit, int argb, boolean right, boolean shadow) {
         if (limit < 3 || text.isBlank() || (argb >>> 24) < 4) return;
         var mc = Minecraft.getInstance();
         int scale = DesktopLabels.rasterScale(Math.abs(g.pose().last().pose().m00()) * mc.getWindow().getGuiScale());
         var label = CACHE.run(text, style, limit, scale, argb);
         if (label != null) {
             ColoredTextureRenderer.drawGlyphs(g, label.quads(), Texture::id,
-                    right ? x-label.width()+1 : x-1, centerY-label.height()/2, DesktopLabels.tint(text, argb), !DesktopLabels.composed(text));
+                    right ? x-label.width()+1 : x-1, centerY-label.height()/2, DesktopLabels.tint(text, argb), shadow && !DesktopLabels.composed(text));
         }
     }
 

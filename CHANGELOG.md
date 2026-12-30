@@ -1,5 +1,29 @@
 # Changelog
 
+## v3.0.0
+
+**更改**
+
+- 会话和联系人卡片显示时间与消息预览，默认会话栏宽度改为 170。
+- 在联系人页直接私聊，发送或收到消息后才创建会话。
+- 重做聊天气泡、主题配色、壁纸与输入框，引用条移至名字和气泡之间。
+- 通过加号菜单选择图片，并在聊天中使用紧凑预览。
+- 公告支持中英文，通知横幅保留富文本并恢复私聊和提及提示音。
+- 修复配置保存、私聊回显、重复消息、引用归属和跨频道历史回填问题。
+- 优化长历史后台加载、动画图片内存占用与大图分片传输。
+
+----
+
+**Changed**
+
+- Conversation and contact cards show timestamps and previews, with a default list width of 170.
+- Chat directly from Contacts and see a conversation appear after the first message.
+- Updated bubbles, theme colors, wallpapers and input, with quotes between the name and bubble.
+- Pick images from the plus menu and view compact previews in chat.
+- Added bilingual announcements, preserved styled notification text and restored whisper and mention sounds.
+- Fixed settings persistence, whisper echoes, duplicate messages, quote routing and history isolation.
+- Improved background history loading, animated image memory use and large image transfers.
+
 ## v2.5.0
 
 **修复**

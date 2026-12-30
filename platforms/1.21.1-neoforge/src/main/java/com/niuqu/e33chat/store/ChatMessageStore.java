@@ -126,7 +126,10 @@ public class ChatMessageStore {
     /** Drop the name cache on disconnect: entries from server A must not
      *  resolve whisper/template attribution on server B (cross-server residue). */
     public static void clearSeenPlayers() {
+        EchoTracker.resetSession();
+        pendingReplyContent = pendingReplySender = null;
         seenPlayers.clear();
+        unreadWhisperPartners.clear();
     }
 
     public static void rememberPlayer(UUID uuid, String profileName, String displayName) {
@@ -395,18 +398,22 @@ public class ChatMessageStore {
     /** Group chat entry point (2.4.10): the packet handler passes the owning group. */
     public static void addGroupMessage(Component content, UUID senderUUID, Component senderName,
                                        String group, String quoteSender, String quoteContent) {
-        if (group != null && !group.isEmpty()) {
-            EchoTracker.putPendingMeta(
-                String.valueOf(content.getString().hashCode()),
-                senderUUID, quoteSender != null ? quoteSender : "",
-                quoteContent != null ? quoteContent : "",
-                java.util.List.of());
-        }
         addMessage(content, senderUUID, senderName, false, senderName != null ? senderName.getString() : null,
-            false, null, false, group);
+            false, null, false, group, new EchoTracker.PendingMeta(senderUUID, null,
+                quoteSender == null ? "" : quoteSender, quoteContent == null ? "" : quoteContent,
+                List.of(), System.currentTimeMillis()));
     }
 
     public static void addMessage(Component content, UUID senderUUID, Component senderName, boolean isSystem, String rawPlayerName, boolean whisper, String whisperPartner, boolean localSend, String group) {
+        addMessage(content, senderUUID, senderName, isSystem, rawPlayerName, whisper, whisperPartner,
+            localSend, group, null);
+    }
+
+    private static void addMessage(Component content, UUID senderUUID, Component senderName, boolean isSystem,
+            String rawPlayerName, boolean whisper, String whisperPartner, boolean localSend, String group,
+            EchoTracker.PendingMeta pending) {
+        if (senderName == null) senderName = Component.literal(rawPlayerName == null ? "" : rawPlayerName);
+
         String messageHash = String.valueOf(content.getString().hashCode());
 
         // A message that is only whitespace/control chars — e.g. a server chat-clear
@@ -422,7 +429,7 @@ public class ChatMessageStore {
         // same-named players on offline (cracked) servers.
         boolean own = localPlayer != null && senderUUID != null
             && senderUUID.equals(localPlayer.getUUID());
-        if (!own) {
+        if (!own && !EchoTracker.known(senderUUID)) {
             own = (rawPlayerName != null && !rawPlayerName.isEmpty())
                 ? rawPlayerName.equals(playerName)
                 : senderName != null && senderName.getString().equals(playerName);
@@ -433,17 +440,22 @@ public class ChatMessageStore {
         // list display name is null on vanilla servers.
         if (own) cacheOwnDecoratedName(senderName);
 
+        if (!isSystem && !localSend && (group == null || group.isEmpty()) && pending == null) {
+            pending = EchoTracker.takeQuote((whisper ? "dm:" : "world:") + content.getString(),
+                whisper ? null : messageHash, senderUUID, rawPlayerName);
+        }
         if (antiSpamEnabledSupplier.getAsBoolean() && !messages.isEmpty()) {
             ChatMessage last = messages.get(messages.size() - 1);
-            if (!last.isSystem() && isSameSender(last, senderName, rawPlayerName)
+            if (!isSystem && !last.isSystem() && last.whisper() == whisper
+                && java.util.Objects.equals(last.whisperPartner(), whisperPartner)
+                && java.util.Objects.equals(last.group(), group)
+                && (!EchoTracker.known(senderUUID) || !EchoTracker.known(last.senderUUID())
+                    || senderUUID.equals(last.senderUUID()))
+                && isSameSender(last, senderName, rawPlayerName)
                 && last.content().getString().equals(content.getString())) {
                 // The merged bubble's quote block must reflect THIS send, not
                 // inherit the previous one's — an unquoted identical follow-up
                 // after a quoted send otherwise keeps a stale [引用] block.
-                EchoTracker.PendingMeta pending = EchoTracker.removePendingMeta(messageHash);
-                if (pending != null && System.currentTimeMillis() - pending.createdAt() > 10_000) {
-                    pending = null;
-                }
                 String mergeReplyContent = null;
                 String mergeReplySender = null;
                 if (own && pendingReplyContent != null) {
@@ -453,19 +465,19 @@ public class ChatMessageStore {
                     mergeReplyContent = pending.quoteContent();
                     mergeReplySender = pending.quoteSender();
                 }
-                pendingReplyContent = null;
-                pendingReplySender = null;
+                if (own) pendingReplyContent = pendingReplySender = null;
                 messages.set(messages.size() - 1, last.withMerge(
                     mergeReplyContent, mergeReplySender, System.currentTimeMillis(),
                     last.duplicateCount() + 1));
+                historyDirty = true;
+                if (whisper) {
+                    if (!own && !localSend) markWhisperUnread(whisperPartner);
+                    effectObserver.onWhisperReceived(senderUUID, senderName, content, messages.size());
+                }
                 return;
             }
         }
 
-        EchoTracker.PendingMeta pending = EchoTracker.removePendingMeta(messageHash);
-        if (pending != null && System.currentTimeMillis() - pending.createdAt() > 10_000) {
-            pending = null;
-        }
 
         String replyContent = null;
         String replySender = null;
@@ -510,26 +522,21 @@ public class ChatMessageStore {
 
         if (isMentionOrQuote) {
             if (!screenOpen) hasUnreadMentionFlag = true;
-            effectObserver.onMentionOrQuote(
+            if (!whisper) effectObserver.onMentionOrQuote(
                 content, new SenderMeta(senderUUID, senderName, content, isSystem,
                     rawPlayerName, whisper, whisperPartner),
                 messages.size(), replySender);
         }
 
-        // localSend = the user's own send feedback bubble — normally not a
-        // received whisper, so skip the (self-)whisper banner/sound; but
-        // own-whisper notify explicitly wants a banner for self /msg, and the
-        // controller gates on isOwn/selfNotify anyway.
-        if (whisper && rawPlayerName != null
-            && ChatBubbleConfig.MENTION_WHISPER_BANNER.get()
-            && (!localSend || ChatBubbleConfig.OWN_WHISPER_NOTIFY.get())) {
+        // The controller independently gates self notifications, sound and HUD.
+        if (whisper) {
             effectObserver.onWhisperReceived(
                 senderUUID, senderName, content, messages.size());
         }
 
         // System messages pop as a banner like @/whisper/quote (no sender name —
         // the system label is enough, avoiding "[系统] 系统"). Independent toggle,
-        // on by default.
+        // off by default.
         if (isSystem && ChatBubbleConfig.SYSTEM_BANNER_ENABLED.get()) {
             effectObserver.onSystemMessage(content, messages.size());
         }
@@ -543,7 +550,7 @@ public class ChatMessageStore {
             unreadCount++;
         }
 
-        if (whisper && whisperPartner != null && !own) {
+        if (whisper && whisperPartner != null && !own && !localSend) {
             markWhisperUnread(whisperPartner);
         }
     }
@@ -610,10 +617,10 @@ public class ChatMessageStore {
         return messages.latest(null);
     }
 
-    private static final Set<String> unreadWhisperPartners = new java.util.HashSet<>();
+    private static final java.util.Map<String, Integer> unreadWhisperPartners = new java.util.HashMap<>();
 
     public static void markWhisperUnread(String partner) {
-        if (partner != null) unreadWhisperPartners.add(partner);
+        if (partner != null) unreadWhisperPartners.merge(partner, 1, Integer::sum);
     }
 
     public static void clearUnreadWhisper(String partner) {
@@ -621,7 +628,11 @@ public class ChatMessageStore {
     }
 
     public static boolean hasUnreadWhisper(String partner) {
-        return unreadWhisperPartners.contains(partner);
+        return unreadWhispers(partner) > 0;
+    }
+
+    public static int unreadWhispers(String partner) {
+        return unreadWhisperPartners.getOrDefault(partner, 0);
     }
 
     public static int getUnreadCount() {
@@ -818,38 +829,21 @@ public class ChatMessageStore {
 
     public static void setCurrentWorld(String name) {
         if (java.util.Objects.equals(name, currentWorldKey)) return;
-        boolean wasFallback = "world".equals(currentWorldKey);
-        boolean isSpecific = name != null && (name.startsWith("SP:") || name.startsWith("MP:"));
-        boolean isRefinement = wasFallback && isSpecific;
-        boolean hasPendingMessages = currentWorldKey == null && isSpecific && !messages.isEmpty();
-        if (ChatBubbleConfig.CHAT_HISTORY_ENABLED.get() && isWorldSpecific(currentWorldKey))
-            saveMessages(currentWorldKey);
+        boolean enabled = historyEnabledSupplier.getAsBoolean();
+        boolean keepEarly = (currentWorldKey == null || "world".equals(currentWorldKey)) && isWorldSpecific(name);
+        if (enabled && isWorldSpecific(currentWorldKey)) saveMessages(currentWorldKey);
+        loading = null;
         currentWorldKey = name;
         cleanupOldHistory();
-        if (isRefinement || hasPendingMessages) {
-            hasUnreadMentionFlag = false;
-            if (ChatBubbleConfig.CHAT_HISTORY_ENABLED.get() && isWorldSpecific(currentWorldKey)) {
-                // Messages that arrived before the world key was known (MOTD, join
-                // notices) must stay newest — load saved history underneath them
-                // instead of appending it after
-                List<ChatMessage> early = new ArrayList<>(messages);
-                // The backlog can land before the world key is known, so its rows are
-                // the "early" ones here: hand their keys to the loader and it will not
-                // restore the same lines a second time underneath them.
-                Map<String, Integer> skipKeys = usableSkips(backlogKeys, mergeCountsOf(early));
-                backlogKeys.clear();
-                messages.clear();
-                loadMessages(currentWorldKey, skipKeys);
-                messages.addAll(early);
-            }
-            return;
-        }
-        messages.clear();
-        backlogKeys.clear();
-        unreadCount = 0;
         hasUnreadMentionFlag = false;
-        if (ChatBubbleConfig.CHAT_HISTORY_ENABLED.get() && isWorldSpecific(currentWorldKey))
-            loadMessages(currentWorldKey, Collections.emptyMap());
+        if (!keepEarly) {
+            messages.clear();
+            backlogKeys.clear();
+            unreadWhisperPartners.clear();
+            unreadCount = 0;
+            historyDirty = false;
+        }
+        if (enabled && isWorldSpecific(name)) loadMessages(name);
     }
 
     private static boolean isWorldSpecific(String key) {
@@ -951,48 +945,51 @@ public class ChatMessageStore {
     private static void saveMessages(String worldKey) {
         if (messages.isEmpty()) return;
         List<ChatMessage> snapshot = new ArrayList<>(messages);
-        long gen = historyGeneration;
         File f = getHistoryFile(worldKey);
-        SAVE_EXECUTOR.execute(() -> {
-            // The history was cleared (generation bumped) after this snapshot was
-            // taken — the clear's delete task is queued after us on the same
-            // single-thread executor, so skip the write entirely.
-            if (gen != historyGeneration) return;
-            f.getParentFile().mkdirs();
-            // Atomic replace: write the tmp file fully, then move it over — a crash
-            // mid-write leaves the previous file intact instead of a truncated one
-            File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
-            try (Writer w = new OutputStreamWriter(new FileOutputStream(tmp), StandardCharsets.UTF_8)) {
-                for (ChatMessage msg : snapshot) {
-                    String line = toLine(msg);
-                    if (line == null) continue;
-                    w.write(line);
-                    w.write("\n");
-                }
-                w.flush();
-            } catch (Exception e) {
-                com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Failed to read/write chat history", e);
-                return;
+        var prior = loading;
+        var skips = prior == null ? Map.<String, Integer>of() : currentSkips();
+        var blocked = prior == null ? List.<String>of() : List.copyOf(blockedPlayersSupplier.get());
+        var write = HistoryStore.withRegistries(() -> {
+            // The read precedes this task. Never overwrite a full file with just the join notices.
+            if (prior != null) {
+                if (prior.isCompletedExceptionally()) return null;
+                prepend(snapshot, prior.join(), skips, blocked);
             }
-            // Re-check after the write: the history may have been cleared while we
-            // were serializing. Drop the tmp instead of resurrecting stale data.
-            if (gen != historyGeneration) {
-                tmp.delete();
-                return;
+            writeHistory(f, snapshot);
+            return null;
+        });
+        SAVE_EXECUTOR.execute(write::get);
+    }
+
+    private static void writeHistory(File f, List<ChatMessage> snapshot) {
+        f.getParentFile().mkdirs();
+        // Atomic replace: write the tmp file fully, then move it over — a crash
+        // mid-write leaves the previous file intact instead of a truncated one
+        File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
+        try (Writer w = new OutputStreamWriter(new FileOutputStream(tmp), StandardCharsets.UTF_8)) {
+            for (ChatMessage msg : snapshot) {
+                String line = toLine(msg);
+                if (line == null) continue;
+                w.write(line);
+                w.write("\n");
             }
+            w.flush();
+        } catch (Exception e) {
+            com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Failed to read/write chat history", e);
+            return;
+        }
+        try {
+            java.nio.file.Files.move(tmp.toPath(), f.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception e) {
             try {
                 java.nio.file.Files.move(tmp.toPath(), f.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-            } catch (Exception e) {
-                try {
-                    java.nio.file.Files.move(tmp.toPath(), f.toPath(),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                } catch (Exception e2) {
-                    com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Failed to read/write chat history", e2);
-                }
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (Exception e2) {
+                com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Failed to read/write chat history", e2);
             }
-        });
+        }
     }
 
     /** True when clearing would actually delete something (messages or files). */
@@ -1007,39 +1004,34 @@ public class ChatMessageStore {
      * Permanently clears the current world's chat history: the in-memory list and
      * the saved JSONL file (plus any legacy file for the same world).
      *
-     * <p>Race handling: a save snapshot taken before this call may still be queued
-     * or in-flight on {@link #SAVE_EXECUTOR}. We bump {@link #historyGeneration} so
-     * stale writes abort, and we also enqueue an ordered delete on the same
-     * single-thread executor — since all file writes and this delete share the
-     * executor, the delete always runs after any already-queued stale write, so the
-     * file cannot be resurrected. The immediate synchronous delete keeps the on-disk
-     * state truthful right away (and covers an exit before the queued task runs).
+     * An empty snapshot hides stale data until the ordered delete finishes.
      */
     public static void clearCurrentWorldHistory() {
+        loading = null;
+        EchoTracker.resetSession();
+        pendingReplyContent = pendingReplySender = null;
         messages.clear();
         backlogKeys.clear();
         unreadCount = 0;
         hasUnreadMentionFlag = false;
         unreadWhisperPartners.clear();
         historyDirty = false;
-        historyGeneration++;
 
         if (currentWorldKey == null) return;
         File f = getHistoryFile(currentWorldKey);
         File legacy = getLegacyHistoryFile(currentWorldKey);
-        if (f.exists()) f.delete();
-        if (legacy.exists()) legacy.delete();
+        deleteHistory(f, legacy);
+        SAVE_EXECUTOR.execute(() -> deleteHistory(f, legacy));
+    }
 
-        // Ordered safety-net delete (see javadoc). File handles are captured on the
-        // client thread — Minecraft.getInstance() must not be touched off-thread.
-        final long gen = historyGeneration;
-        final File cur = f;
-        final File leg = legacy;
-        SAVE_EXECUTOR.execute(() -> {
-            if (gen != historyGeneration) return;
-            if (cur.exists()) cur.delete();
-            if (leg.exists()) leg.delete();
-        });
+    private static void deleteHistory(File current, File legacy) {
+        for (File file : List.of(current, legacy)) {
+            try {
+                java.nio.file.Files.deleteIfExists(file.toPath());
+            } catch (java.io.IOException e) {
+                com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Cannot clear history {}", file, e);
+            }
+        }
     }
 
     // Periodic autosave: a crash only loses messages newer than the last flush.
@@ -1051,10 +1043,7 @@ public class ChatMessageStore {
     private static long lastAutoSave;
     private static boolean historyDirty;
 
-    // Bumped whenever the history is cleared: any save snapshot taken before the
-    // clear becomes stale and must not write the file back (see saveMessages).
-    // Volatile because the save executor reads it off-thread.
-    private static volatile long historyGeneration;
+    private static java.util.concurrent.CompletableFuture<List<ChatMessage>> loading;
 
     // Retention cleanup: files older than the configured days are dropped on
     // world join (0 = keep forever, the default)
@@ -1067,92 +1056,121 @@ public class ChatMessageStore {
         int days = ChatBubbleConfig.HISTORY_RETENTION_DAYS.get();
         if (days <= 0) return;
         File dir = new File(Minecraft.getInstance().gameDirectory, "e33chat/history");
+        File current = currentWorldKey != null ? getHistoryFile(currentWorldKey) : null;
+        SAVE_EXECUTOR.execute(() -> cleanupOldHistory(dir, current, days));
+    }
+
+    private static void cleanupOldHistory(File dir, File current, int days) {
         File[] files = dir.listFiles((d, n) -> n.endsWith(".json"));
         if (files == null) return;
         long now = System.currentTimeMillis();
-        File current = currentWorldKey != null ? getHistoryFile(currentWorldKey) : null;
         for (File f : files) {
             if (f.equals(current)) continue;
             if (isExpired(f.lastModified(), now, days)) {
                 com.mojang.logging.LogUtils.getLogger().info("[e33chat] History retention: deleting " + f.getName());
-                f.delete();
+                if (!f.delete()) com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Cannot delete expired history {}", f);
             }
         }
     }
 
+    private static final java.util.function.BooleanSupplier historyEnabledSupplier = () -> ChatBubbleConfig.CHAT_HISTORY_ENABLED.get();
+
     public static void maybeAutoSave() {
+        finishHistoryLoad();
+        maybeAutoSave(historyEnabledSupplier);
+    }
+
+    private static void maybeAutoSave(java.util.function.BooleanSupplier historyEnabledSupplier) {
         long now = System.currentTimeMillis();
-        if (currentWorldKey == null || !historyDirty || now - lastAutoSave < AUTO_SAVE_MS) return;
+        if (loading != null || !historyDirty || now - lastAutoSave < AUTO_SAVE_MS || !isWorldSpecific(currentWorldKey)) return;
+        if (!historyEnabledSupplier.getAsBoolean()) return;
         historyDirty = false;
         lastAutoSave = now;
         saveMessages(currentWorldKey);
     }
 
-    /**
-     * Restore saved history for a world. `skipCounts` carries the lines the caller
-     * already has staged (the server backlog can arrive before the world key is
-     * known, and those rows must not be restored a second time under them); pass an
-     * empty map when nothing is kept.
-     */
-    private static void loadMessages(String worldKey, Map<String, Integer> skipCounts) {
-        // Own the map: a caller may hand over an immutable one, and takeFresh
-        // consumes it as it goes.
-        skipCounts = skipCounts.isEmpty() ? Collections.<String, Integer>emptyMap()
-            : new HashMap<>(skipCounts);
-        File f = getHistoryFile(worldKey);
-        if (!f.exists()) {
-            File legacy = getLegacyHistoryFile(worldKey);
-            if (legacy.exists()) f = legacy;
-        }
-        if (!f.exists()) return;
-        // Stale tmp file from a crash between write and rename — safe to discard
-        new File(f.getParentFile(), f.getName() + ".tmp").delete();
-        String head;
-        try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(
-                new FileInputStream(f), StandardCharsets.UTF_8))) {
-            head = br.readLine();
-        } catch (Exception e) {
-            com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Failed to read/write chat history", e);
-            return;
-        }
-        if (head == null) return;
-        // Strip a UTF-8 BOM some editors write, which would break the JSON-array check
-        if (head.startsWith("﻿")) head = head.substring(1);
-        // Legacy files are a JSON array (starts with '['); new files are JSONL.
-        // A legacy file migrates to JSONL on the next save (memory is the source).
-        if (head.trim().startsWith("[")) {
-            List<ChatMessage> legacy = loadLegacyFile(f);
-            for (ChatMessage m : legacy) {
-                if (BlockList.isBlocked(m)) continue;
-                if (!skipCounts.isEmpty() && !takeFresh(skipCounts, mergeKeyOf(m))) continue;
-                messages.add(m);
-                if (!m.isSystem() && !m.senderUUID().equals(new UUID(0, 0)))
-                    rememberPlayer(m.senderUUID(), m.rawPlayerName(), m.senderName().getString());
-            }
-        } else {
-            try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(
-                    new FileInputStream(f), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    if (line.isBlank()) continue;
-                    try {
-                        ChatMessage m = fromLine(line);
-                        if (m == null || BlockList.isBlocked(m)) continue;
-                        if (!skipCounts.isEmpty() && !takeFresh(skipCounts, mergeKeyOf(m))) continue;
-                        messages.add(m);
-                        if (!m.isSystem() && !m.senderUUID().equals(new UUID(0, 0)))
-                            rememberPlayer(m.senderUUID(), m.rawPlayerName(), m.senderName().getString());
-                    } catch (Exception e) {
-                        com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Failed to read/write chat history", e);
-                    }
-                }
-            } catch (Exception e) {
-                com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Failed to read/write chat history", e);
-            }
-        }
-        while (messages.size() > MAX) messages.remove(0);
+    private static Map<String, Integer> currentSkips() {
+        return backlogKeys.isEmpty() ? Map.of() : usableSkips(backlogKeys, mergeCountsOf(messages));
     }
 
+    private static long retryHistoryAt;
+
+    private static void loadMessages(String key) {
+        retryHistoryAt = 0;
+        File file = getHistoryFile(key), legacy = getLegacyHistoryFile(key);
+        loading = java.util.concurrent.CompletableFuture.supplyAsync(
+                HistoryStore.withRegistries(() -> readHistory(file, legacy)), SAVE_EXECUTOR);
+        loading.whenComplete((rows, failure) -> {
+            if (failure != null) com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Cannot load history {}", file, failure);
+        });
+    }
+
+    private static List<ChatMessage> readHistory(File f, File legacy) {
+        var rows = new java.util.ArrayDeque<ChatMessage>();
+        if (!f.exists()) f = legacy;
+        if (!f.exists()) return List.of();
+        try (var reader = java.nio.file.Files.newBufferedReader(f.toPath(), StandardCharsets.UTF_8)) {
+            String line = reader.readLine();
+            if (line == null) return List.of();
+            if (line.startsWith("\uFEFF")) line = line.substring(1);
+            if (line.stripLeading().startsWith("[")) {
+                for (ChatMessage m : loadLegacyFile(f)) if (m != null) rows.add(m);
+            } else {
+                do {
+                    if (line.isBlank()) continue;
+                    try {
+                        var row = fromLine(line);
+                        if (row != null) {
+                            if (rows.size() == MAX) rows.removeFirst();
+                            rows.addLast(row);
+                        }
+                    } catch (Exception e) {
+                        com.mojang.logging.LogUtils.getLogger().warn("[e33chat] Failed to restore history row", e);
+                    }
+                } while ((line = reader.readLine()) != null);
+            }
+        } catch (java.io.IOException failure) {
+            throw new java.io.UncheckedIOException(f.toString(), failure);
+        }
+        return new ArrayList<>(rows);
+    }
+
+    private static void finishHistoryLoad() {
+        // Client tick only. A clear or world change detaches the previous future.
+        if (loading == null || !loading.isDone()) return;
+        if (loading.isCompletedExceptionally()) {
+            // Keep live rows visible, but never autosave a partial snapshot over an unread file.
+            long now = System.currentTimeMillis();
+            if (retryHistoryAt == 0) retryHistoryAt = now + AUTO_SAVE_MS;
+            else if (now >= retryHistoryAt && isWorldSpecific(currentWorldKey)) loadMessages(currentWorldKey);
+            return;
+        }
+        var rows = loading.join();
+        loading = null;
+        int restored = prepend(messages, rows, currentSkips(), blockedPlayersSupplier.get());
+        backlogKeys.clear();
+        Set<UUID> seen = new java.util.HashSet<>();
+        for (int i = restored - 1; i >= 0; i--) {
+            var m = messages.get(i);
+            if (!m.isSystem() && EchoTracker.known(m.senderUUID()) && m.rawPlayerName() != null
+                    && !m.rawPlayerName().isEmpty() && seen.add(m.senderUUID()))
+                rememberPlayer(m.senderUUID(), m.rawPlayerName(), m.senderName().getString());
+        }
+    }
+
+    private static int prepend(List<ChatMessage> target, List<ChatMessage> saved,
+                               Map<String, Integer> skips, List<? extends String> blocked) {
+        if (saved.isEmpty() || target.size() >= MAX) return 0;
+        var rows = new ArrayList<ChatMessage>(saved.size());
+        for (var row : saved) {
+            if (row == null || BlockList.isBlocked(row, blocked)) continue;
+            if (!skips.isEmpty() && !takeFresh(skips, mergeKeyOf(row))) continue;
+            rows.add(row);
+        }
+        int count = Math.min(rows.size(), MAX - target.size());
+        if (count > 0) target.addAll(0, rows.subList(rows.size() - count, rows.size()));
+        return count;
+    }
 
     // Wall clock at class init: splits rows restored from disk (older than this
     // launch) from rows produced during this launch (join notice, MOTD, live chat).
@@ -1167,8 +1185,7 @@ public class ChatMessageStore {
      * clock while our own list uses ours, so a time-based key would either miss a
      * real duplicate or swallow a distinct message. The whole text is compared
      * rather than a hash: a 32-bit collision would silently delete a line.
-     * isSystem and whisper stay out of it on purpose: two lines a player reads
-     * as the same words are the same words to them, whoever carried them.
+     * Each channel has its own duplicate budget. Server history never carries DMs.
      */
     private static String mergeKey(String senderName, String content, String group) {
         String name = senderName == null ? ""
@@ -1181,7 +1198,7 @@ public class ChatMessageStore {
         String name = m.rawPlayerName() != null && !m.rawPlayerName().isEmpty()
             ? m.rawPlayerName()
             : (m.senderName() != null ? m.senderName().getString() : null);
-        return mergeKey(name, m.content().getString(), m.group());
+        return (m.whisper() ? "dm:" : m.isSystem() ? "system:" : "chat:") + mergeKey(name, m.content().getString(), m.group());
     }
 
     /**
@@ -1254,7 +1271,7 @@ public class ChatMessageStore {
             if (content.isBlank()) continue;
             if (BlockList.isPlayerBlocked(sender, Component.literal(sender),
                 blockedPlayersSupplier.get())) continue;
-            String key = mergeKey(sender, content, e.group());
+            String key = (e.isSystem() ? "system:" : "chat:") + mergeKey(sender, content, e.group());
             if (!takeFresh(seen, key)) continue;
             backlogKeys.merge(key, 1, Integer::sum);
             fresh.add(new ChatMessage(
@@ -1284,45 +1301,42 @@ public class ChatMessageStore {
         int at = 0;
         while (at < messages.size() && messages.get(at).time() < SESSION_START_MS) at++;
         messages.addAll(at, fresh);
-        while (messages.size() > MAX) messages.remove(0);
+        if (messages.size() > MAX) messages.subList(0, messages.size() - MAX).clear();
     }
 
     public static void applyChatMeta(UUID senderUUID, String senderName, String messageHash,
                                       String quoteSender, String quoteContent, List<String> mentionTargets) {
-        for (int i = messages.size() - 1; i >= 0; i--) {
+        if (quoteContent.isEmpty()) return;
+        boolean before = messageHash.startsWith("next:");
+        String route = before ? messageHash.substring(5) : messageHash;
+        boolean dm = route.startsWith("dm:");
+        boolean legacy = !dm && !route.startsWith("world:");
+        for (int i = messages.size() - 1; !before && i >= 0; i--) {
             ChatMessage msg = messages.get(i);
-            // Offline/cracked players fall back to UUID(0,0) on the receiving side,
-            // so match by raw player name as well when the UUID doesn't line up
-            boolean nameMatch = senderName != null && !senderName.isEmpty()
-                && msg.rawPlayerName() != null && msg.rawPlayerName().equals(senderName);
-            if (msg.messageHash().equals(messageHash)
-                && (msg.senderUUID().equals(senderUUID) || nameMatch)) {
-                if (msg.replyContent() != null) continue;
-                // Anti-spam merge produced this bubble (the second send had no
-                // quote) — a late ChatMeta for the first send must not tag it
-                if (msg.duplicateCount() > 1) continue;
-                if (System.currentTimeMillis() - msg.time() > 5_000) continue;
-                if (!quoteContent.isEmpty()) {
-                    messages.set(i, msg.withReply(quoteContent, quoteSender));
-                    String playerName = localPlayerSupplier.get() != null
-                        ? localPlayerSupplier.get().getName().getString() : "";
-                    if (!msg.isOwn() && !playerName.isEmpty()
-                        && playerName.equals(quoteSender)
-                        && !msg.content().getString().contains("@" + playerName)
-                        && ChatBubbleConfig.MENTION_SOUND_ENABLED.get()) {
-                        effectObserver.onQuoteSound();
-                    }
+            if (msg.isSystem() || msg.whisper() != dm || (msg.group() != null && !msg.group().isEmpty())) continue;
+            if (!EchoTracker.sameIdentity(msg.senderUUID(), msg.rawPlayerName(), senderUUID, senderName)) continue;
+            if (legacy ? msg.messageHash().equals(route)
+                    : route.equals((dm ? "dm:" : "world:") + msg.content().getString())) {
+                if (msg.replyContent() != null || System.currentTimeMillis() - msg.time() > 5_000) break;
+                if (msg.duplicateCount() > 1) return;
+                historyDirty = true;
+                messages.set(i, msg.withReply(quoteContent, quoteSender));
+                String playerName = localPlayerSupplier.get() != null
+                    ? localPlayerSupplier.get().getName().getString() : "";
+                if (!msg.isOwn() && !playerName.isEmpty()
+                    && playerName.equals(quoteSender)
+                    && !msg.content().getString().contains("@" + playerName)
+                    && ChatBubbleConfig.MENTION_SOUND_ENABLED.get()) {
+                    effectObserver.onQuoteSound();
                 }
                 return;
             }
         }
-        if (!quoteContent.isEmpty()) {
-            // A pending meta whose chat message never arrived (swallowed by another
-            // mod, or older than the 5s apply window) would leak forever — drop stale
-            // ones here, matching the 10s TTL the consume path already enforces.
-            long cutoff = System.currentTimeMillis() - 10_000;
-            EchoTracker.prunePendingMetas(cutoff);
-            EchoTracker.putPendingMeta(messageHash, senderUUID, quoteSender, quoteContent, mentionTargets);
-        }
+        // A pending meta whose chat message never arrived (swallowed by another
+        // mod, or older than the 5s apply window) would leak forever — drop stale
+        // ones here, matching the 10s TTL the consume path already enforces.
+        long cutoff = System.currentTimeMillis() - 10_000;
+        EchoTracker.prunePendingMetas(cutoff);
+        EchoTracker.putPendingMeta(route, senderUUID, senderName, quoteSender, quoteContent, mentionTargets);
     }
 }

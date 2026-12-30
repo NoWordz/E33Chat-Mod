@@ -4,22 +4,38 @@ import java.nio.file.*;
 import java.io.IOException;
 
 public final class Announcement {
-    public static final String BODY = """
-        历经3个月的沉寂，E33Chat作者终于想起了这个mod，并在v3.0.0重构了它
-        1，UI重构：从原版直画改为GLSL自绘，并重构了布局与交互（仍处于测试版且在优化中，若您喜欢旧版UI可回退至v2.4.17）
-        2，文字渲染重构：从原版文字改为读取系统字体
-        3，主题功能：新增多款主题预设（后续将新增更高自由度的主题搭配系统）
-        更多内容：[changelog]
-        发现问题或想提建议？[issue]
-        QQ群：1082571033
+    public static final java.util.List<String> LINES = java.util.List.of("intro", "ui", "font", "themes", "changes", "issues", "qq", "space", "atom");
 
-        *若您喜欢E33Chat的聊天体验，不妨试试[AtomChat]！
-        """;
-    public static String link(String line) {
-        if (line.contains("[changelog]")) return "https://github.com/NoWordz/E33Chat-Mod/releases";
-        if (line.contains("[issue]")) return "https://github.com/NoWordz/E33Chat-Mod/issues";
-        if (line.contains("[AtomChat]")) return "https://www.curseforge.com/minecraft/mc-mods/atomchat";
-        return null;
+    public static String link(String key) {
+        return switch (key) {
+            case "changes" -> "https://github.com/NoWordz/E33Chat-Mod/releases";
+            case "issues" -> "https://github.com/NoWordz/E33Chat-Mod/issues";
+            case "atom" -> "https://www.curseforge.com/minecraft/mc-mods/atomchat";
+            default -> null;
+        };
+    }
+
+    public static java.util.List<String> wrap(String line, int limit, java.util.function.ToIntFunction<String> measure) {
+        var result = new java.util.ArrayList<String>();
+        while (measure.applyAsInt(line) > limit) {
+            int end = 0, space = -1;
+            while (end < line.length()) {
+                int next = line.offsetByCodePoints(end, 1);
+                if (end > 0 && measure.applyAsInt(line.substring(0, next)) > limit) break;
+                if (line.charAt(end) == ' ') space = end;
+                end = next;
+            }
+            if (end == line.length()) break;
+            if (space > 0 && Character.isLetterOrDigit(line.charAt(end - 1)) && Character.isLetterOrDigit(line.charAt(end))
+                    && !Character.isIdeographic(line.charAt(end))) end = space;
+            int open = line.indexOf('['), close = line.indexOf(']');
+            if (open >= 0 && end > open && end <= close) end = open > 0 ? open : close + 1;
+            result.add(line.substring(0, end).stripTrailing());
+            line = line.substring(end).stripLeading();
+            if (line.isEmpty()) return result;
+        }
+        result.add(line);
+        return result;
     }
 
     private final Path receipt;
