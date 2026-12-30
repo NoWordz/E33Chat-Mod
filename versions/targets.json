@@ -38,7 +38,49 @@
     "project": "platforms/1.21.1-fabric",
     "buildable": true,
     "layers": ["1.21+", "fabric"],
-    "note": "唯一用 Yarn 映射的目标：不挂 layers/mapping/official/，自己保留同路径的 Yarn 名副本（与官方名那份路径一一对应）。"
+    "note": "Fabric 基础目标：不挂 layers/mapping/official/，自己保留同路径的 Yarn 名副本（与官方名那份路径一一对应）。"
+  },
+  "1.21.11-fabric": {
+    "minecraft": "1.21.11",
+    "loader": "Fabric",
+    "loader_version": "0.19.3",
+    "server_config_sync": true,
+    "mappings": "yarn",
+    "java": 21,
+    "gradle": "9.2.1",
+    "project": "platforms/1.21.11-fabric",
+    "buildable": true,
+    "layers": ["1.21+", "fabric"],
+    "inherits": "1.21.1-fabric",
+    "note": "沿用 Fabric Yarn 源码，适配 1.21.11 的输入、渲染和网络接口。"
+  },
+  "1.21.11-neoforge": {
+    "minecraft": "1.21.11",
+    "loader": "NeoForge",
+    "loader_version": null,
+    "server_config_sync": true,
+    "mappings": "official",
+    "java": 21,
+    "gradle": "9.2.1",
+    "project": "platforms/1.21.11-neoforge",
+    "buildable": false,
+    "layers": ["1.21+", "official", "neoforge"],
+    "unverified": ["loader_version", "java", "gradle"],
+    "note": "1.21.11 仅适配 Fabric。"
+  },
+  "1.21.11-forge": {
+    "minecraft": "1.21.11",
+    "loader": "Forge",
+    "loader_version": null,
+    "server_config_sync": true,
+    "mappings": "official",
+    "java": 21,
+    "gradle": "9.2.1",
+    "project": "platforms/1.21.11-forge",
+    "buildable": false,
+    "layers": ["1.21+", "official", "forge"],
+    "unverified": ["loader_version", "java", "gradle"],
+    "note": "1.21.11 仅适配 Fabric。"
   },
   "1.21.1-neoforge": {
     "minecraft": "1.21.1",

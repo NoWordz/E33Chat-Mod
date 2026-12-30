@@ -5,29 +5,30 @@ public final class SvgIcons {
     private SvgIcons() {}
     public static int id(String name) {
         return switch (name) {
-            case "block" -> 1;
-            case "chat_icon" -> 2;
-            case "close" -> 3;
-            case "copy" -> 4;
-            case "down" -> 5;
-            case "emoji" -> 6;
-            case "image" -> 7;
-            case "menu" -> 8;
-            case "no_online" -> 9;
-            case "plus" -> 10;
-            case "private_tip" -> 11;
-            case "profile" -> 12;
-            case "public_icon" -> 13;
-            case "quick_chat" -> 14;
-            case "quote" -> 15;
-            case "right" -> 16;
-            case "search" -> 17;
-            case "send" -> 18;
-            case "settings" -> 19;
-            case "theme" -> 20;
-            case "tp" -> 21;
-            case "trash" -> 22;
-            case "whisper" -> 23;
+            case "announcement" -> 1;
+            case "block" -> 2;
+            case "chat_icon" -> 3;
+            case "close" -> 4;
+            case "copy" -> 5;
+            case "down" -> 6;
+            case "emoji" -> 7;
+            case "image" -> 8;
+            case "menu" -> 9;
+            case "no_online" -> 10;
+            case "plus" -> 11;
+            case "private_tip" -> 12;
+            case "profile" -> 13;
+            case "public_icon" -> 14;
+            case "quick_chat" -> 15;
+            case "quote" -> 16;
+            case "right" -> 17;
+            case "search" -> 18;
+            case "send" -> 19;
+            case "settings" -> 20;
+            case "theme" -> 21;
+            case "tp" -> 22;
+            case "trash" -> 23;
+            case "whisper" -> 24;
             default -> 0;
         };
     }

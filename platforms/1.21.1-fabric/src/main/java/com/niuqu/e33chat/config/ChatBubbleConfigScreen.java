@@ -209,8 +209,8 @@ public class ChatBubbleConfigScreen extends Screen {
         blurStrength = cfg.blurStrength();
         cardOpacity = cfg.cardOpacity();
         enabled = cfg.enabled(); redDotEnabled = cfg.redDotEnabled();
-        hideChatIcon = cfg.hideChatIcon(); hudIconX = cfg.hudIconX() != null ? cfg.hudIconX() : 3;
-        hudIconY = cfg.hudIconY() != null ? cfg.hudIconY() : 20;
+        hideChatIcon = cfg.hideChatIcon(); hudIconX = cfg.hudIconX() != null ? cfg.hudIconX() : 6;
+        hudIconY = cfg.hudIconY() != null ? cfg.hudIconY() : 6;
         animationEnabled = cfg.animationEnabled();
         systemChatAsBubble = cfg.systemChatAsBubble(); antiSpam = cfg.antiSpam();
         receiveImages = cfg.receiveImages() != null && cfg.receiveImages();
@@ -250,7 +250,7 @@ public class ChatBubbleConfigScreen extends Screen {
         blockedPlayers = new ArrayList<>(cfg.blockedPlayers());
         messageGap = cfg.messageGap() != null ? cfg.messageGap() : 6;
         avatarSize = cfg.avatarSize() != null ? cfg.avatarSize() : 20;
-        bubbleSize = cfg.bubbleSize() != null ? cfg.bubbleSize() : 9;
+        bubbleSize = cfg.bubbleSize() != null ? cfg.bubbleSize() : 10;
         panelBgImage = cfg.panelBgImage() != null ? cfg.panelBgImage() : "";
         panelBgOpacity = cfg.panelBgOpacity() != null ? cfg.panelBgOpacity() : 100;
         panelBgBrightness = cfg.panelBgBrightness() != null ? cfg.panelBgBrightness() : 100;

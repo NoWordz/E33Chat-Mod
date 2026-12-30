@@ -162,17 +162,22 @@ public record ComposerLayout(int x, int top, int width, boolean replying) {
         return Math.max(top, Math.min(bottom - menuHeight, y));
     }
     public static Box railButton(int height, int index) {
-        int start = Math.min(SEARCH_Y + SEARCH_HEIGHT / 2 - 10, Math.max(HEADER_HEIGHT, height - 4 * UiFeedback.ICON - 2 * GAP));
-        int size = Math.min(20, Math.max(1, (height - start - 2 * GAP) / 4));
-        int gap = Math.min(GAP, Math.max(0, (height - start - 4 * size) / 4));
+        int count = height >= HEADER_HEIGHT + 5 * UiFeedback.ICON ? 5 : 4;
+        if (count == 4 && index == 2) return new Box(0, 0, 0, 0);
+        if (count == 4 && index > 2) index--;
+        int start = Math.min(SEARCH_Y + SEARCH_HEIGHT / 2 - 10,
+                Math.max(HEADER_HEIGHT, height - count * UiFeedback.ICON - 2 * GAP));
+        int room = height - start;
+        int size = Math.min(20, Math.max(UiFeedback.ICON, (room - 2 * GAP) / count));
+        int gap = Math.min(GAP, Math.max(0, (room - count * size) / count));
+        int bottom = Math.min(UiTokens.edge(RAIL, size), room - count * size - (count - 1) * gap);
         int y = index < 2 ? start + index * (size + gap)
-                : height - Math.min(UiTokens.edge(RAIL, size), height - start - 4 * size - 3 * gap) - size - (3 - index) * (size + gap);
+                : height - bottom - size - (count - 1 - index) * (size + gap);
         return new Box((RAIL - size) / 2, y, size, size);
     }
-    public static Box settings(int height) { return railButton(height, 3); }
-    public static Box themeButton(int height) {
-        return railButton(height, 2);
-    }
+    public static Box settings(int height) { return railButton(height, 4); }
+    public static Box themeButton(int height) { return railButton(height, 3); }
+    public static Box announcement(int height) { return railButton(height, 2); }
     public static Box themePopup(int height) {
         var button = themeButton(height);
         int h = ChatBubbleTheme.values().length * UiFeedback.MENU_ROW + 2 * GAP;

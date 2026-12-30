@@ -106,7 +106,7 @@ public final class ChatSidebar {
 
                         ResourceLocation skin = SkinResolver.getSkin(rows.skins().get(name), name);
                         drawPlayerHead(g, skin, ComposerLayout.HEAD_X, scrollY + (ComposerLayout.ROW - ComposerLayout.HEAD) / 2,
-                                ComposerLayout.HEAD, ComposerLayout.HEAD, alpha);
+                                ComposerLayout.HEAD, ComposerLayout.HEAD + 2 * UiTokens.AVATAR_OUTSET, alpha);
 
                         var latest = ChatMessageStore.getLatestWhisperWith(name);
                         cardTitle(g, name, latest, listWidth, scrollY, ink, muted);

@@ -9,6 +9,27 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClientAssetsTest {
     @TempDir Path game;
 
+    @Test void sponsorFollowsSelectedLanguage() {
+        assertEquals("赞助", Announcement.sponsorLabel("zh_cn"));
+        assertEquals("贊助", Announcement.sponsorLabel("zh_tw"));
+        assertEquals("贊助", Announcement.sponsorLabel("zh_hk"));
+        assertEquals("", Announcement.sponsorLabel("en_us"));
+        assertEquals("", Announcement.sponsorLabel("ja_jp"));
+        assertEquals("https://afdian.com/a/e33epus", Announcement.SPONSOR_URL.toString());
+    }
+
+    @Test void qqIsChineseOnlyAndAtomChatStaysLast() {
+        for (String language : java.util.List.of("zh_cn", "zh_tw", "zh_hk")) {
+            assertEquals(Announcement.LINES, Announcement.lines(language));
+        }
+        for (String language : java.util.List.of("en_us", "ja_jp")) {
+            var expected = new java.util.ArrayList<>(Announcement.LINES);
+            assertTrue(expected.remove("qq"));
+            assertEquals(expected, Announcement.lines(language));
+            assertEquals("atom", expected.get(expected.size() - 1));
+        }
+    }
+
     @Test void announcementKeepsWordsAndFeedbackLinksTogether() {
         assertEquals(java.util.List.of("Found a bug?", "[Send feedback]"),
                 Announcement.wrap("Found a bug? [Send feedback]", 16, String::length));

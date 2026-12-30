@@ -25,7 +25,16 @@ public final class GroupChannelState {
     public static final String TAB_SYSTEM = "#system";
 
     /** Set from GroupListPacket.enabled; reset on disconnect. */
-    public static volatile boolean enabled;
+    private static volatile boolean enabled;
+
+    public static void receiveDirectory(boolean serverEnabled, List<String> names, List<Integer> counts, List<String> mine) {
+        if (!serverEnabled || !Boolean.getBoolean("e33chat.clientGroups")) {
+            reset();
+            return;
+        }
+        enabled = true;
+        applyDirectory(names, counts, mine);
+    }
 
     /** Directory from the latest GroupListPacket. */
     public static final Set<String> knownGroups = new LinkedHashSet<>();

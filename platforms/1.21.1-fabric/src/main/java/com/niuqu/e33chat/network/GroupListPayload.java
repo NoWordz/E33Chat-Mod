@@ -49,8 +49,7 @@ public record GroupListPayload(boolean enabled, List<String> names,
 
     /** Client-side hook, invoked from ChatBubbleClientSetup's receiver. */
     public static void handleClient(GroupListPayload payload) {
-        com.niuqu.e33chat.chat.GroupChannelState.enabled = payload.enabled();
-        com.niuqu.e33chat.chat.GroupChannelState.applyDirectory(
+        com.niuqu.e33chat.chat.GroupChannelState.receiveDirectory(payload.enabled(),
             payload.names(), payload.memberCounts(), payload.myGroups());
     }
 }

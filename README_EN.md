@@ -2,7 +2,7 @@
 
 <p align="center"><img src="logo.svg" width="120" alt="E33Chat"></p>
 <h1 align="center">E33Chat</h1>
-<p align="center"><em>Public chat, private conversations and image sharing in a familiar messaging interface for Minecraft.</em></p>
+<p align="center"><em>Rebuilds the vanilla chat HUD in a chat-app style</em></p>
 
 <p align="center">
   <a href="https://github.com/NoWordz/E33Chat-Mod/releases/latest"><strong>GitHub downloads</strong></a> ·
@@ -15,9 +15,9 @@
 
 ## What it is
 
-E33Chat replaces the Minecraft chat input screen with a messaging panel featuring avatars, bubbles and a conversation list. Install it on the client and press your usual chat key (`T` by default). Servers running E33Chat can also offer groups, media hosting and history sync.
+E33Chat replaces the Minecraft chat input screen with a messaging panel featuring avatars, bubbles and a conversation list. Install it on the client and press your usual chat key (`T` by default). Servers running E33Chat can also offer media hosting and history sync. Groups are off by default. Enable them on the server and add `-De33chat.clientGroups=true` to the client JVM arguments.
 
-This page describes the v3.0.0 development build. Older downloads may have different controls and settings.
+This page describes the v3.0.0 preview. Older downloads may have different controls and settings.
 
 ## Features
 
@@ -32,6 +32,7 @@ This page describes the v3.0.0 development build. Older downloads may have diffe
 | Minecraft | Loader | Java | Install on | Required mods |
 | --- | --- | --- | --- | --- |
 | 1.21.1 | Fabric Loader 0.16.0+ | 21 | Client, server optional | Fabric API |
+| 1.21.11 | Fabric Loader 0.17.3+ | 21 | Client, server optional | Fabric API |
 | 1.21.1 | NeoForge 21.1+ | 21 | Client, server optional | None |
 | 1.20.1 | Forge 47+ | 17 | Client, server optional | None |
 
@@ -59,6 +60,7 @@ Validate the targets from the repository root, then use the matching JDK for eac
 python tools/verify_targets.py
 (cd platforms/1.20.1-forge && bash gradlew test build -PrunTests --no-configuration-cache)
 (cd platforms/1.21.1-fabric && bash gradlew test build -PrunTests --no-configuration-cache)
+(cd platforms/1.21.11-fabric && bash gradlew test build -PrunTests --no-configuration-cache)
 (cd platforms/1.21.1-neoforge && bash gradlew test build -PrunTests --no-configuration-cache)
 ```
 

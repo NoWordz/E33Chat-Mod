@@ -35,7 +35,7 @@ public final class Appearance {
     /** 气泡文字目标高度 px（钳制到 5-14，默认 9 = 原版字高）。 */
     public static int bubbleSizePx() {
         Integer s = ChatBubbleClientSetup.config().bubbleSize();
-        return s == null ? 9 : Math.max(5, Math.min(14, s));
+        return s == null ? 10 : Math.max(5, Math.min(14, s));
     }
 
     /** 指定字高下气泡缩放系数（px / 字高）。 */

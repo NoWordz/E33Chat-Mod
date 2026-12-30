@@ -60,11 +60,16 @@ public abstract class EcScreen extends Screen {
 
     protected final void action(GuiGraphics g, ChatBubbleTheme.Colors c, String key, String label,
                                 int x, int y, int w, int h, boolean hot, boolean primary) {
+        action(g, c, key, label, x, y, w, h, hot, primary, null);
+    }
+
+    protected final void action(GuiGraphics g, ChatBubbleTheme.Colors c, String key, String label,
+                                int x, int y, int w, int h, boolean hot, boolean primary, Integer brand) {
         float state = feedback.level(key, UiFeedback.Family.ACTION, hot, false);
         state = feedback.heldLevel(key, state, hot && key.equals(armedAction));
         y += UiFeedback.pressOffset(state);
-        RoundRectRenderer.control(g, x, y, x+w, y+h, UiFeedback.Family.ACTION.radius, c.action(state, primary), state);
-        UiLabel.centered(g, label, x+w/2, y+h/2, w-UiTokens.MD, c.textPrimary());
+        RoundRectRenderer.control(g, x, y, x+w, y+h, UiFeedback.Family.ACTION.radius, brand == null ? c.action(state, primary) : ChatBubbleTheme.Colors.brandedAction(brand, state), state);
+        UiLabel.centered(g, label, x+w/2, y+h/2, w-UiTokens.MD, brand == null ? c.textPrimary() : 0xffffffff);
     }
 
     @Override public final boolean mouseClicked(double x, double y, int b) {

@@ -28,7 +28,7 @@ public class MentionNotificationBanner {
 
     private static final long VISIBLE_MS_PERIOD = 1000;
     private static final int AVATAR = 24;
-    private static final int AVATAR_HAT = 26;
+    private static final int AVATAR_HAT = AVATAR + 2 * UiTokens.AVATAR_OUTSET;
     private static final int AVATAR_X = UiTokens.COMPACT + UiTokens.edge(AVATAR_HAT, AVATAR);
     private static final int TEXT_X = AVATAR_X + AVATAR + UiTokens.MD;
     private static final int TEXT_X_PLAIN = UiTokens.COMPACT;   // no-avatar banners (system) start text flush left

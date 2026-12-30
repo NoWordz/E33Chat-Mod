@@ -73,8 +73,7 @@ public class GroupListPacket {
     public void handle(Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() ->
             DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> {
-                GroupChannelState.enabled = enabled;
-                GroupChannelState.applyDirectory(names, memberCounts, myGroups);
+                GroupChannelState.receiveDirectory(enabled, names, memberCounts, myGroups);
             })
         );
         ctx.get().setPacketHandled(true);

@@ -70,7 +70,7 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       # Forge / NeoForge 的 test 任务带 onlyIf(runTests) 闸（JUnit 离线解析的缘故），
-      # 所以三端统一带 -PrunTests；Fabric 端没有这个闸，多传无害。
+      # 所以各端统一带 -PrunTests；Fabric 端没有这个闸，多传无害。
       - name: 构建并测试
         working-directory: ${{ matrix.project }}
         run: |

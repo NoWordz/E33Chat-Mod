@@ -15,9 +15,9 @@
 
 ## 这是什么
 
-E33Chat 把 Minecraft 的聊天框换成带头像、气泡和会话列表的聊天面板。客户端装好后，按原版聊天键（默认 `T`）就能打开。服务器也安装 E33Chat 后，可以启用群聊、媒体托管和历史消息回填。
+E33Chat 把 Minecraft 的聊天框换成带头像、气泡和会话列表的聊天面板。客户端装好后，按原版聊天键（默认 `T`）就能打开。服务器也安装 E33Chat 后，可以启用媒体托管和历史消息回填。群聊默认关闭，需服务端启用群聊并在客户端添加 JVM 参数 `-De33chat.clientGroups=true`。
 
-本文介绍 v3.0.0 开发版，下载页上的旧版界面和设置可能不同。
+本文介绍 v3.0.0 预览版，下载页上的旧版界面和设置可能不同。
 
 ## 主要功能
 
@@ -32,6 +32,7 @@ E33Chat 把 Minecraft 的聊天框换成带头像、气泡和会话列表的聊�
 | Minecraft | 加载器 | Java | 安装侧 | 必需前置 |
 | --- | --- | --- | --- | --- |
 | 1.21.1 | Fabric Loader 0.16.0+ | 21 | 客户端，服务端可选 | Fabric API |
+| 1.21.11 | Fabric Loader 0.17.3+ | 21 | 客户端，服务端可选 | Fabric API |
 | 1.21.1 | NeoForge 21.1+ | 21 | 客户端，服务端可选 | 无 |
 | 1.20.1 | Forge 47+ | 17 | 客户端，服务端可选 | 无 |
 
@@ -59,6 +60,7 @@ E33Chat 把 Minecraft 的聊天框换成带头像、气泡和会话列表的聊�
 python tools/verify_targets.py
 (cd platforms/1.20.1-forge && bash gradlew test build -PrunTests --no-configuration-cache)
 (cd platforms/1.21.1-fabric && bash gradlew test build -PrunTests --no-configuration-cache)
+(cd platforms/1.21.11-fabric && bash gradlew test build -PrunTests --no-configuration-cache)
 (cd platforms/1.21.1-neoforge && bash gradlew test build -PrunTests --no-configuration-cache)
 ```
 

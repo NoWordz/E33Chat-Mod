@@ -438,6 +438,7 @@ public class ChatBubbleScreen extends ChatScreen {
     private long animStart;
     private boolean closing;
     private long settingsOpenAt;
+    private boolean openingAnnouncement;
     private float closePanelFrom;
     private final UiFeedback feedback = new UiFeedback();
     private static final int ANIM_MS = UiFeedback.CHAT_MS;
@@ -781,7 +782,7 @@ public class ChatBubbleScreen extends ChatScreen {
 
                         Identifier skin = com.niuqu.e33chat.render.SkinResolver.getSkin(rows.skins().get(name), name);
                         drawPlayerHead(g, skin, ComposerLayout.HEAD_X, scrollY + (ComposerLayout.ROW - ComposerLayout.HEAD) / 2,
-                                ComposerLayout.HEAD, ComposerLayout.HEAD, alpha);
+                                ComposerLayout.HEAD, ComposerLayout.HEAD + 2 * UiTokens.AVATAR_OUTSET, alpha);
 
                         var latest = ChatMessageStore.getLatestWhisperWith(name);
                         cardTitle(g, name, latest, listWidth, scrollY, ink, muted);
@@ -901,7 +902,8 @@ public class ChatBubbleScreen extends ChatScreen {
         if (whisperPartner != null) ChatMessageStore.clearUnreadWhisper(whisperPartner);
         if (settingsOpenAt != 0 && !closing && Util.getMeasuringTimeMs() >= settingsOpenAt) {
             settingsOpenAt = 0;
-            client.setScreen(new ChatBubbleConfigScreen(this));
+            if (openingAnnouncement) com.niuqu.e33chat.config.AnnouncementScreen.open(this);
+            else client.setScreen(new ChatBubbleConfigScreen(this));
             return;
         }
         if (copyToastTicks > 0) copyToastTicks--;
@@ -1299,11 +1301,15 @@ public class ChatBubbleScreen extends ChatScreen {
                     openPresets();
                     return true;
                 }
-                if (ComposerLayout.settings(height).contains(origX - sidebarX, mouseY)) {
+                if (ComposerLayout.announcement(height).contains(origX - sidebarX, mouseY)
+                        || ComposerLayout.settings(height).contains(origX - sidebarX, mouseY)) {
+                    openingAnnouncement = ComposerLayout.announcement(height).contains(origX - sidebarX, mouseY);
                     if (ChatBubbleClientSetup.config().animationEnabled()) {
                         long now = Util.getMeasuringTimeMs();
-                        feedback.press("rail.settings", now);
+                        feedback.press(openingAnnouncement ? "rail.announcement" : "rail.settings", now);
                         settingsOpenAt = now + UiFeedback.PRESS_PEAK_MS;
+                    } else if (openingAnnouncement) {
+                        com.niuqu.e33chat.config.AnnouncementScreen.open(this);
                     } else {
                         client.setScreen(new ChatBubbleConfigScreen(this));
                     }
@@ -2956,7 +2962,7 @@ public class ChatBubbleScreen extends ChatScreen {
             ? msg.rawPlayerName() : msg.senderName().getString();
         Identifier skin = com.niuqu.e33chat.render.SkinResolver.getSkin(msg.senderUUID(), skinName);
         // Draw avatar (per-element alpha); D07: hidden on repeated same-sender messages
-        if (showAvatar) drawPlayerHead(g, skin, avatarX, avatarY, Appearance.avatarSize(), Appearance.avatarSize() + UiTokens.XS, alpha);
+        if (showAvatar) drawPlayerHead(g, skin, avatarX, avatarY, Appearance.avatarSize(), Appearance.avatarSize() + 2 * UiTokens.AVATAR_OUTSET, alpha);
 
         if (msg.duplicateCount() > 1) {
             String label = "x" + msg.duplicateCount();
@@ -3028,7 +3034,7 @@ public class ChatBubbleScreen extends ChatScreen {
 
         Identifier skin = com.niuqu.e33chat.render.SkinResolver.getSkin(msg.senderUUID(), msg.rawPlayerName());
         // 头像顶与名字行顶对齐（2.3.16 曾改内容顶对齐，实测回退老锚点）
-        if (showAvatar) drawPlayerHead(g, skin, avatarX, baseY, Appearance.avatarSize(), Appearance.avatarSize() + UiTokens.XS, alpha);
+        if (showAvatar) drawPlayerHead(g, skin, avatarX, baseY, Appearance.avatarSize(), Appearance.avatarSize() + 2 * UiTokens.AVATAR_OUTSET, alpha);
 
         int y = baseY + (showAvatar ? NAME_H : 0);
         if (msg.replyContent() != null) {
@@ -3156,7 +3162,7 @@ public class ChatBubbleScreen extends ChatScreen {
         }
 
         Identifier skin = com.niuqu.e33chat.render.SkinResolver.getSkin(msg.senderUUID(), msg.rawPlayerName());
-        if (showAvatar) drawPlayerHead(g, skin, avatarX, baseY, Appearance.avatarSize(), Appearance.avatarSize() + UiTokens.XS, alpha);
+        if (showAvatar) drawPlayerHead(g, skin, avatarX, baseY, Appearance.avatarSize(), Appearance.avatarSize() + 2 * UiTokens.AVATAR_OUTSET, alpha);
 
         int emoteY = baseY + (showAvatar ? NAME_H + UiTokens.XS : UiTokens.XS);
         int maxE = Math.max(16, Math.min(EMOTE_MAX_SIZE, panelW - Appearance.avatarSize() - PAD * 2 - UiTokens.FRAME));
@@ -3988,12 +3994,14 @@ public class ChatBubbleScreen extends ChatScreen {
             6, ComposerLayout.HEADER_CENTER - UiTokens.LG, 16, 18, alpha);
         railButton(g, mx, my, 0, "public_icon", !contacts, alpha);
         railButton(g, mx, my, 1, "profile", contacts, alpha);
-        railButton(g, mx, my, 2, "theme", presetsOpen, alpha);
-        railButton(g, mx, my, 3, "settings", false, alpha);
+        railButton(g, mx, my, 2, "announcement", false, alpha);
+        railButton(g, mx, my, 3, "theme", presetsOpen, alpha);
+        railButton(g, mx, my, 4, "settings", false, alpha);
     }
 
     private void railButton(DrawContext g, int mx, int my, int index, String icon, boolean selected, float alpha) {
         var box = ComposerLayout.railButton(height, index);
+        if (box.w() == 0) return;
         String key = "rail." + icon;
         float selection = feedback.selection(key, selected);
         float level = feedback.level(key, UiFeedback.Family.TOOL, box.contains(mx, my), false);

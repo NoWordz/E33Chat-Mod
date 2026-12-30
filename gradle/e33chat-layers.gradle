@@ -58,6 +58,13 @@ if (targetEntry == null) {
 }
 def targetName = targetEntry.key.toString()
 def targetDef = targetEntry.value as Map
+if (targetDef.inherits) {
+    def parent = targets[targetDef.inherits]
+    if (!parent?.buildable || parent.inherits || parent.loader != targetDef.loader || parent.mappings != targetDef.mappings) {
+        throw new GradleException("Invalid base platform: " + targetDef.inherits)
+    }
+    project.ext.upstreamSource = new File(repoRoot, parent.project + '/src')
+}
 // Only distribution names carry the v prefix.
 base.archivesName.set(mod_name + '-' + targetDef.loader + '-' + targetDef.minecraft)
 tasks.withType(org.gradle.api.tasks.bundling.Jar).configureEach {

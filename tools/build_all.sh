@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 本地全端构建编排：先跑守卫闸，再逐 buildable 目标 clean+test+build，失败即停。
 #
-# 与 CI 的关系：CI（.github/workflows/build.yml）按 targets.json 的矩阵在三个
+# 与 CI 的关系：CI（.github/workflows/build.yml）按 targets.json 的矩阵在多个
 # runner 上并行构建；本脚本是同一件事的串行本地版，给推送前自检用。
 # 目标清单不硬编码在这里 —— 读 versions/targets.json 里 buildable: true 的条目。
 #

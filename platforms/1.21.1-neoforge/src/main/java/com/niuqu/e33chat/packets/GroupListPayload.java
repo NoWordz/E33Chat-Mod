@@ -83,8 +83,7 @@ public record GroupListPayload(boolean enabled, List<String> names,
 
     public static void handleClient(GroupListPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            GroupChannelState.enabled = payload.enabled();
-            GroupChannelState.applyDirectory(payload.names(), payload.memberCounts(), payload.myGroups());
+            GroupChannelState.receiveDirectory(payload.enabled(), payload.names(), payload.memberCounts(), payload.myGroups());
         });
     }
 }

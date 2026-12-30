@@ -297,7 +297,7 @@ public class ChatBubbleConfig {
         BUBBLE_CORNER_RADIUS = builder
             .comment("Bubble corner radius (0 = square, max 30)")
             .translation("e33chat.config.bubble_corner_radius")
-            .defineInRange("corner_radius", 4, 0, 30);
+            .defineInRange("corner_radius", 30, 0, 30);
 
         builder.pop();
         builder.push("appearance");
@@ -308,9 +308,9 @@ public class ChatBubbleConfig {
             .defineInRange("message_gap", 6, 0, 12);
 
         BUBBLE_SIZE = builder
-            .comment("Bubble size: height of the bubble text in pixels (5-14, default 9 = vanilla). The bubble frame and quote block scale proportionally; the sender-name row and avatar keep their size")
+            .comment("Bubble size: height of the bubble text in pixels (5-14, default 10). The bubble frame and quote block scale proportionally; the sender-name row and avatar keep their size")
             .translation("e33chat.config.bubble_size")
-            .defineInRange("bubble_size", 9, 5, 14);
+            .defineInRange("bubble_size", 10, 5, 14);
 
         AVATAR_SIZE = builder
             .comment("Avatar size in chat bubbles (pixels)")

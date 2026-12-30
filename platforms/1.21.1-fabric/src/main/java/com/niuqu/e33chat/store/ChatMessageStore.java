@@ -399,6 +399,7 @@ public class ChatMessageStore {
     /** Group chat entry point (2.4.10): the packet handler passes the owning group. */
     public static void addGroupMessage(Text content, UUID senderUUID, Text senderName,
                                        String group, String quoteSender, String quoteContent) {
+        if (!com.niuqu.e33chat.chat.GroupChannelState.supported()) return;
         addMessage(content, senderUUID, senderName, false, senderName != null ? senderName.getString() : null,
             false, null, false, group, new EchoTracker.PendingMeta(senderUUID, null,
                 quoteSender == null ? "" : quoteSender, quoteContent == null ? "" : quoteContent,

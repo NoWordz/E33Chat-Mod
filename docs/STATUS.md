@@ -1,21 +1,24 @@
 # E33Chat v3.0.0
 
-2026-12-30 · 开发版，尚未发布。当前公开版为 [v2.4.17](https://github.com/NoWordz/E33Chat-Mod/releases/tag/v2.4.17)。
+2026-12-31 · 预览版，持续开发中。当前公开版为 [v2.4.17](https://github.com/NoWordz/E33Chat-Mod/releases/tag/v2.4.17)。
 
-| 平台 | JDK | 本地测试 | 双开验证 |
+| 平台 | JDK | 本地测试通过 | 本轮客户端验证 |
 | --- | --- | --- | --- |
-| Forge 1.20.1 | 17 | 613 | 通过 |
-| Fabric 1.21.1 | 21 | 582 | 通过 |
-| NeoForge 1.21.1 | 21 | 608 | 通过 |
+| Forge 1.20.1 | 17 | 617 | 已部署 |
+| Fabric 1.21.1 | 21 | 586 | 已部署，单机发言与界面对照 |
+| NeoForge 1.21.1 | 21 | 612 | 已部署 |
+| Fabric 1.21.11 | 21 | 586 | 已部署，单机发言、公告、设置、HUD 与资源重载 |
 
-- 三端隔离双开覆盖会话、私聊和提及、声音事件、公告已读和主题。富文本由测试探针注入通知入口。
-- 前一轮分别验证三端 NCR、NeoForge Gnetum、Fabric FreedomChat、万条历史、动图和并发图片。未覆盖所有插件服、长期帧率或输入法候选窗。
-- 双开后调整了发布脚本并移除 Gradle 商店插件，三端重新执行 cleanTest test build -PrunTests --no-configuration-cache。新版构建流程的产物未重复双开。
+- 四端均执行 `gradlew.bat test build -PrunTests --offline --console=plain`，共 2401 项通过，零失败、零跳过。前三端于 00:27–00:28 完成，Fabric 1.21.11 于 00:44 完成。矩阵、聊天入口和发布脚本检查通过。
+- Fabric 1.21.11 的单机测试确认服务端收到消息，客户端显示气泡。与 1.21.1 对照时布局一致，颜色有细微差异。整合包实测反馈为「没太大问题」。多人私聊、图片上传和与 AtomChat 共存的具体交互仍待专项验证。
+- 公告通过 [静态公告文件](https://nowordz.github.io/E33Chat-Mod/announcement.json) 更新，已验证客户端收到第 2 期。支持远程公告的旧构建可以接收更新，v2.4.17 无此入口。侧边栏主题按钮可重新打开公告。
+- 早期三端双开覆盖会话、私聊、提及、声音、公告已读和主题。另测过 No Chat Reports、NeoForge Gnetum、Fabric FreedomChat、万条历史、动图与并发图片。上述双开与兼容性结果对应早期构建。
+
 - [变更记录](../CHANGELOG.md) · [双语发布说明](../RELEASE_NOTES.md) · [构建记录](https://github.com/NoWordz/E33Chat-Mod/actions/workflows/build.yml)
 
 ## 发布工作流
 
-普通推送只构建、测试和预览。版本来自根目录 gradle.properties，目标来自 versions/targets.json。Python 3.11+ 本地构建三端后可运行以下无上传检查。
+普通推送只构建、测试和预览。版本来自根目录 gradle.properties，目标来自 versions/targets.json。Python 3.11+ 本地构建四端后可运行以下无上传检查。
 
 ```sh
 python tools/verify_targets.py --matrix-out .gradle/matrix.json

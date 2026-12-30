@@ -20,12 +20,24 @@ import org.joml.Vector4f;
 @OnlyIn(Dist.CLIENT)
 public class RoundRectRenderer {
     private static ShaderInstance shader;
+    private static com.mojang.blaze3d.shaders.AbstractUniform uRect, uRadius, arc, uEdge, backing;
+
+    private static void bindUniforms(ShaderInstance program) {
+        uRect = program.safeGetUniform("u_Rect");
+        uRadius = program.safeGetUniform("u_Radius");
+        arc = program.safeGetUniform("u_Circular");
+        uEdge = program.safeGetUniform("u_Edge");
+        backing = program.safeGetUniform("u_Shell");
+    }
 
     public static void registerShaders(RegisterShadersEvent event) {
         try {
             event.registerShader(new ShaderInstance(event.getResourceProvider(),
                 new ResourceLocation(ChatBubbleMod.MODID, "rendertype_round_rect"),
-                DefaultVertexFormat.POSITION_COLOR), s -> shader = s);
+                DefaultVertexFormat.POSITION_COLOR), s -> {
+                    shader = s;
+                    bindUniforms(s);
+                });
         } catch (Exception e) {
             LogUtils.getLogger().error("[e33chat] round rect shader failed to load, falling back to square corners", e);
         }
@@ -177,13 +189,13 @@ public class RoundRectRenderer {
         // ZOOM animation and future callers may scale. GUI poses never rotate, m00 is the scale.
         float poseScale = Math.abs(pose.m00());
         Vector4f center = pose.transform(new Vector4f((x1 + x2) / 2f, (y1 + y2) / 2f, 0f, 1f));
-        sh.safeGetUniform("u_Rect").set(center.x(), center.y(),
+        uRect.set(center.x(), center.y(),
             (x2 - x1) / 2f * poseScale, (y2 - y1) / 2f * poseScale);
-        sh.safeGetUniform("u_Radius").set(radius < 0 ? radius : radius * poseScale);
+        uRadius.set(radius < 0 ? radius : radius * poseScale);
 
-        sh.safeGetUniform("u_Circular").set(mode);
-        sh.safeGetUniform("u_Edge").set(edge ? 1f : 0f);
-        sh.safeGetUniform("u_Shell").set((shell >> 16 & 255) / 255f, (shell >> 8 & 255) / 255f,
+        arc.set(mode);
+        uEdge.set(edge ? 1f : 0f);
+        backing.set((shell >> 16 & 255) / 255f, (shell >> 8 & 255) / 255f,
                 (shell & 255) / 255f, (shell >>> 24) / 255f);
         float a = (argb >>> 24) / 255f * UiFeedback.opacity();
         float r = (argb >> 16 & 0xFF) / 255f;

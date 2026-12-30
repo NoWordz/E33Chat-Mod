@@ -442,6 +442,7 @@ public class ChatBubbleScreen extends ChatScreen {
     private long animStart;
     private boolean closing;
     private long settingsOpenAt;
+    private boolean openingAnnouncement;
     private float closePanelFrom;
     private final UiFeedback feedback = new UiFeedback();
     private static final int ANIM_MS = UiFeedback.CHAT_MS;
@@ -742,7 +743,8 @@ public class ChatBubbleScreen extends ChatScreen {
         if (whisperPartner != null) ChatMessageStore.clearUnreadWhisper(whisperPartner);
         if (settingsOpenAt != 0 && !closing && net.minecraft.Util.getMillis() >= settingsOpenAt) {
             settingsOpenAt = 0;
-            minecraft.setScreen(new ChatBubbleConfigScreen(this));
+            if (openingAnnouncement) com.niuqu.e33chat.config.AnnouncementScreen.open(this);
+            else minecraft.setScreen(new ChatBubbleConfigScreen(this));
             return;
         }
         if (copyToastTicks > 0) copyToastTicks--;
@@ -1238,11 +1240,15 @@ public class ChatBubbleScreen extends ChatScreen {
                     openPresets();
                     return true;
                 }
-                if (ComposerLayout.settings(height).contains(origX - sidebarX, mouseY)) {
+                if (ComposerLayout.announcement(height).contains(origX - sidebarX, mouseY)
+                        || ComposerLayout.settings(height).contains(origX - sidebarX, mouseY)) {
+                    openingAnnouncement = ComposerLayout.announcement(height).contains(origX - sidebarX, mouseY);
                     if (ChatBubbleConfig.ANIMATION_ENABLED.get()) {
                         long now = net.minecraft.Util.getMillis();
-                        feedback.press("rail.settings", now);
+                        feedback.press(openingAnnouncement ? "rail.announcement" : "rail.settings", now);
                         settingsOpenAt = now + UiFeedback.PRESS_PEAK_MS;
+                    } else if (openingAnnouncement) {
+                        com.niuqu.e33chat.config.AnnouncementScreen.open(this);
                     } else {
                         minecraft.setScreen(new ChatBubbleConfigScreen(this));
                     }
@@ -3304,12 +3310,14 @@ public class ChatBubbleScreen extends ChatScreen {
             6, ComposerLayout.HEADER_CENTER - UiTokens.LG, 16, 18, alpha);
         railButton(g, mx, my, 0, "public_icon", !contacts, alpha);
         railButton(g, mx, my, 1, "profile", contacts, alpha);
-        railButton(g, mx, my, 2, "theme", presetsOpen, alpha);
-        railButton(g, mx, my, 3, "settings", false, alpha);
+        railButton(g, mx, my, 2, "announcement", false, alpha);
+        railButton(g, mx, my, 3, "theme", presetsOpen, alpha);
+        railButton(g, mx, my, 4, "settings", false, alpha);
     }
 
     private void railButton(GuiGraphics g, int mx, int my, int index, String icon, boolean selected, float alpha) {
         var box = ComposerLayout.railButton(height, index);
+        if (box.w() == 0) return;
         String key = "rail." + icon;
         float selection = feedback.selection(key, selected);
         float level = feedback.level(key, UiFeedback.Family.TOOL, box.contains(mx, my), false);

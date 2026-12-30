@@ -77,9 +77,12 @@ public enum ChatBubbleTheme {
             color = UiFeedback.highlight(UiFeedback.tint(color, bannerBar, .055f * pressure), .09f * pressure);
             return alphaBlend(color, Math.round(255 * alpha * Math.min(1, level)));
         }
-        private int state(int rest, int hover, float level) {
+        private static int state(int rest, int hover, float level) {
             return level <= 1f ? UiFeedback.tint(rest, hover, level)
                 : UiFeedback.highlight(hover, .055f * UiFeedback.pressHighlight(level));
+        }
+        public static int brandedAction(int color, float level) {
+            return state(color, UiFeedback.highlight(color, .09f), level);
         }
         public int field(float level) { return cards.color(false, level); }
         public int editor(float level) {

@@ -93,6 +93,11 @@ def check_targets(targets: dict, layers: dict, aliases: dict) -> None:
     seen_combo = set()
 
     for name, t in targets.items():
+        if "inherits" in t:
+            parent = targets.get(t["inherits"], {})
+            if (not parent.get("buildable") or parent.get("inherits")
+                    or any(t.get(k) != parent.get(k) for k in ("loader", "mappings"))):
+                fail(f"目标 {name} 的基础平台无效：{t['inherits']}")
         for field in REQUIRED_FIELDS:
             if field not in t:
                 fail(f"目标 {name} 缺字段 {field}")
@@ -131,7 +136,7 @@ def check_targets(targets: dict, layers: dict, aliases: dict) -> None:
     # 层存在时，未挂该层的目标要在自己平台目录里保留同路径副本，那份副本由孪生检查盯着。
     if len(mappings) > 1:
         for family in sorted(mappings):
-            built = [n for n in mappings[family] if (ROOT / targets[n]["project"]).is_dir()]
+            built = [n for n in mappings[family] if not targets[n].get("inherits") and (ROOT / targets[n]["project"]).is_dir()]
             declared = [n for n, d in layers.items()
                         if layer_axes(d) == ["mappings"] and d.get("mappings") == family]
             if len(built) > 1 and not declared:
@@ -267,6 +272,8 @@ def check_mapping_twins(layer_name: str, d: dict, targets: dict, family: str, al
             if not project.is_dir():
                 continue  # 还没建起来的目标不欠副本
             twin = project / twin_rel
+            if not twin.is_file() and t.get("inherits") in targets:
+                twin = ROOT / targets[t["inherits"]]["project"] / twin_rel
             if not twin.is_file():
                 hint = f"（按别名找的是 {twin_rel}）" if twin_rel != rel else ""
                 fail(f"映射层 {layer_name} 里有 {rel}，但目标 {name}"
@@ -368,6 +375,11 @@ def check_resource_paths(paths: dict) -> None:
 
         actual = {p.relative_to(res).as_posix() for p in res.rglob("*")
                   if p.is_file() and interesting(p.relative_to(res).as_posix())}
+        parent = entries_of(load_json("versions/targets.json")).get(name, {}).get("inherits")
+        if parent:
+            base = ROOT / "platforms" / parent / "src/main/resources"
+            actual.update(p.relative_to(base).as_posix() for p in base.rglob("*")
+                          if p.is_file() and interesting(p.relative_to(base).as_posix()))
         for missing in sorted(expected - actual):
             fail(f"目标 {name} 缺资源 {missing} —— 放错命名空间是静默失效，不报错")
         for extra in sorted(actual - expected):
@@ -524,7 +536,10 @@ def check_dependency_direction() -> None:
     targets = entries_of(load_json("versions/targets.json"))
     for name, t in targets.items():
         if isinstance(t, dict) and (ROOT / t.get("project", "")).is_dir():
-            built_platforms.append((name, t.get("mappings"), _collect_fqcns(ROOT / t["project"] / "src/main/java")))
+            sources = [ROOT / t["project"] / "src/main/java"]
+            if t.get("inherits") in targets:
+                sources.append(ROOT / targets[t["inherits"]]["project"] / "src/main/java")
+            built_platforms.append((name, t.get("mappings"), _collect_fqcns(*sources)))
 
     # 各映射家族的「家族内全部在建目标」交集 —— 映射层的类只挂载在该家族的目标上，
     # 所以家族内同名即可，不必要求另一映射家族也有（那边跑的是孪生副本）。

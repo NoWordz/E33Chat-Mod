@@ -1,0 +1,58 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap' version '1.14.10'
+    id 'maven-publish'
+}
+
+// 共享层装配：读仓库级身份 + 把 shared/ 与本目标挂载的层接进源集。
+// 判定依据在 versions/*.json，本平台不做任何目标名硬编码。
+apply from: '../../gradle/e33chat-layers.gradle'
+
+version = project.mod_version
+group = project.maven_group
+// Loom's remapped outputs are archive tasks, not standard Jar tasks.
+['remapJar', 'remapSourcesJar'].each { name ->
+    tasks.named(name) { archiveVersion.set('v' + project.mod_version) }
+}
+
+
+loom { accessWidenerPath = file("src/main/resources/e33chat.accesswidener") }
+
+repositories {
+    mavenCentral()
+    maven { url = "https://maven.terraformersmc.com/releases/" }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings "net.fabricmc:yarn:${project.minecraft_version}+build.6:v2"
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    modCompileOnly "com.terraformersmc:modmenu:17.0.0"
+    // WebP emote decoding via TwelveMonkeys ImageIO (picked up by RasterImageDecoder)
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// Share Fabric sources and assets, with local overrides for changed Minecraft APIs.
+def upstream = project.upstreamSource
+['main', 'test'].each { scope ->
+    def inherited = new File(upstream, scope + '/java')
+    def local = file("src/$scope/java")
+    sourceSets[scope].java.srcDir(inherited)
+    sourceSets[scope].java.exclude { entry ->
+        entry.file.toPath().startsWith(inherited.toPath()) && new File(local, entry.path).isFile()
+    }
+}
+
+processResources {
+    from(new File(upstream, 'main/resources')) {
+        exclude { entry -> file("src/main/resources/" + entry.path).isFile() }
+    }
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand version: project.version }
+}
+
+tasks.withType(JavaCompile).configureEach { options.release = 21; options.encoding = 'UTF-8' }
+java { withSourcesJar(); toolchain.languageVersion = JavaLanguageVersion.of(21) }
+tasks.withType(Test).configureEach { useJUnitPlatform() }

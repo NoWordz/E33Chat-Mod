@@ -11,6 +11,7 @@ public final class UiTokens {
     /** Parallel contours keep a common corner centre. A square never gains a radius. */
     public static int innerRadius(int outer, int inset) { return Math.max(0, outer - inset); }
     public static int edge(int size, int content) { return Math.max(0, size - content) / 2; }
+    public static final int AVATAR_OUTSET = 2;
     public static final int XS = 2, SM = 4, MD = 6, LG = 8, XL = 12;
     public static final int HAIRLINE = 1, TIGHT = XS + HAIRLINE, COMPACT = SM + HAIRLINE;
     public static final int SECTION = LG + XS, FRAME = LG * 2, MARGIN = XL * 2;

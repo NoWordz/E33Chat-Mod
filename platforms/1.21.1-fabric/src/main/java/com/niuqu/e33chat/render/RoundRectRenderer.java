@@ -13,6 +13,15 @@ import org.slf4j.LoggerFactory;
 
 public class RoundRectRenderer {
     private static ShaderProgram shader;
+    private static GlUniform uRect, uRadius, arc, uEdge, backing;
+
+    private static void bindUniforms(ShaderProgram program) {
+        uRect = program.getUniform("u_Rect");
+        uRadius = program.getUniform("u_Radius");
+        arc = program.getUniform("u_Circular");
+        uEdge = program.getUniform("u_Edge");
+        backing = program.getUniform("u_Shell");
+    }
     private static boolean loadAttempted;
 
     private static ShaderProgram getShader() {
@@ -23,6 +32,7 @@ public class RoundRectRenderer {
                     MinecraftClient.getInstance().getResourceManager(),
                     "rendertype_round_rect",
                     VertexFormats.POSITION_COLOR);
+                bindUniforms(shader);
             } catch (Exception e) {
                 LoggerFactory.getLogger("e33chat")
                     .warn("[e33chat] round rect shader failed to load, falling back to square corners", e);
@@ -34,6 +44,7 @@ public class RoundRectRenderer {
     public static void resetShader() {
         loadAttempted = false;
         shader = null;
+        uRect = uRadius = arc = uEdge = backing = null;
     }
 
     public static void rect(DrawContext g, int x, int y, int right, int bottom, int color) {
@@ -187,8 +198,6 @@ public class RoundRectRenderer {
         float poseScale = Math.abs(pose.m00());
         Vector4f center = pose.transform(new Vector4f((x1 + x2) / 2f, (y1 + y2) / 2f, 0f, 1f));
 
-        GlUniform uRect = sh.getUniform("u_Rect");
-        GlUniform uRadius = sh.getUniform("u_Radius");
         if (uRect == null || uRadius == null) {
             if (radius < 0) return;
             g.fill(x1, y1, x2, y2, argb);
@@ -200,11 +209,8 @@ public class RoundRectRenderer {
         uRect.set(3, (y2 - y1) / 2f * poseScale);
         uRadius.set(0, radius < 0 ? radius : radius * poseScale);
 
-        GlUniform arc = sh.getUniform("u_Circular");
         if (arc != null) arc.set(0, mode);
-        GlUniform uEdge = sh.getUniform("u_Edge");
         if (uEdge != null) uEdge.set(0, edge ? 1f : 0f);
-        GlUniform backing = sh.getUniform("u_Shell");
         if (backing != null) {
             backing.set(0, (shell >> 16 & 255) / 255f);
             backing.set(1, (shell >> 8 & 255) / 255f);

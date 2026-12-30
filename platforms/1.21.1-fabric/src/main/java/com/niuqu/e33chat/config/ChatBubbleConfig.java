@@ -92,7 +92,7 @@ public record ChatBubbleConfig(
         return new ChatBubbleConfig(
             true, "dark", true, false, 6, 6, true,
             false, true,
-            false, 0, 5, 1000, 170, 30, UiViewport.DEFAULT_PERCENT, false, false, 4,
+            false, 0, 5, 1000, 170, 30, UiViewport.DEFAULT_PERCENT, false, false, 30,
             "#1E90FF", "#4A4A4A", "#FFFFFF", "#FFFFFF",
             false, false, true, false, true, false,
             List.of(), List.of(), List.of(),
@@ -101,7 +101,7 @@ public record ChatBubbleConfig(
             "slide", "slide", "fade", "slide",
             true, true,
             null, null, null, null,
-            6, 20, false, false, 100, 9,
+            6, 20, false, false, 100, 10,
             "", 100, 100, null, GlassMode.DEFAULT, 300, 90, 92, 100, 90, 100
         );
     }

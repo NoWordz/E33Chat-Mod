@@ -55,6 +55,6 @@
   "fabric": {
     "loader": "Fabric",
     "populated": false,
-    "note": "加载器层：Fabric 各版本共用。当前只有 1.21.1 一个 Fabric 目标，暂空。"
+    "note": "加载器层：Fabric 各版本共用。1.21.11 通过 inherits 复用 1.21.1 平台源码和资源，版本差异由本地同路径文件覆盖。"
   }
 }

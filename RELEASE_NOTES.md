@@ -9,6 +9,10 @@
 - 公告支持中英文，通知横幅保留富文本，私聊和提及提示音恢复。
 - 修复设置保存、重复回显、引用和历史串到其他会话的问题。
 - 改善长历史加载、动图内存占用和大图传输。
+- 新增 Fabric 1.21.11 支持，适配输入事件、渲染和网络接口。
+- 公告可滚动，支持在线更新和侧边栏重读。简繁中文显示赞助入口和 QQ 群信息。
+- 客户端默认关闭群组与系统消息横幅。气泡圆角默认 30，大小默认 10，HUD 图标横纵偏移均为 6 像素。
+- 增加头像内外层间距，优化 GLSL 界面绘制。
 
 ----
 
@@ -19,6 +23,10 @@
 - Announcements support Chinese and English, banners keep text formatting, and whisper and mention sounds work again.
 - Fixed settings persistence, duplicate echoes and misrouted quotes and history.
 - Improved long history loading, animated image memory use and large image transfers.
+- Added Fabric 1.21.11 support with updated input, rendering and networking.
+- Scroll through announcements, receive updates online and reopen them from the sidebar. Simplified and Traditional Chinese show the sponsorship link and QQ group details.
+- Groups and system banners are off by default on the client. Bubble radius defaults to 30, size to 10 and both HUD icon offsets to 6 pixels.
+- Increased spacing between avatar layers and optimized GLSL rendering.
 
 ## v2.5.0
 

@@ -86,8 +86,12 @@ class ComposerInteractionTest {
     @Test void railRemainsSeparatedOnShortScreens() {
         for (int height = 80; height <= 320; height++) {
             int bottom = ComposerLayout.HEADER_HEIGHT;
-            for (int index = 0; index < 4; index++) {
+            for (int index = 0; index < 5; index++) {
                 var button = ComposerLayout.railButton(height, index);
+                if (index == 2 && height < ComposerLayout.HEADER_HEIGHT + 5 * UiFeedback.ICON) {
+                    assertEquals(0, button.w());
+                    continue;
+                }
                 assertTrue(button.y() >= bottom);
                 assertTrue(button.w() >= UiFeedback.ICON);
                 assertFalse(button.contains(0, button.y()));

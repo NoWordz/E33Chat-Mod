@@ -32,7 +32,7 @@ public final class ChatMessageRenderer {
     static final int NAME_H = BubbleLayout.NAME_HEIGHT;
     static final int TIME_SEP_H = 14;
 
-    // ---- Bubble size (px: target text height, 5-14, default 9 = vanilla) ----
+    // ---- Bubble size (px: target text height, 5-14, default 10) ----
     // Scales the bubble text and its frame; the sender-name row and the avatar
     // keep their size, so only the bubble content grows/shrinks.
 
@@ -216,13 +216,13 @@ public final class ChatMessageRenderer {
         return names.size() == 1 ? names.get(0) : BodyText.quote(sn.getString(), font, maxNameW);
     }
 
-    /** avatarSize head + hat (hat = size + 2), direction-independent (mirrors the bubble avatar). */
+    /** avatarSize head + hat (hat = size + 2 * AVATAR_OUTSET), direction-independent (mirrors the bubble avatar). */
     private static void drawAvatar(GuiGraphics g, ResourceLocation skin, int avatarX, int avatarY, float alpha) {
         if (alpha > 0.003f) {
             int size = Appearance.avatarSize();
             com.niuqu.e33chat.texture.ColoredTextureRenderer.drawWithAlpha(g, skin, avatarX, avatarY, size, size,
                 8.0F, 8.0F, 8, 8, 64, 64, alpha);
-            int hatSize = size + 2;
+            int hatSize = size + 2 * UiTokens.AVATAR_OUTSET;
             int hatOff = (hatSize - size) / 2;
             com.niuqu.e33chat.texture.ColoredTextureRenderer.drawWithAlpha(g, skin, avatarX - hatOff, avatarY - hatOff, hatSize, hatSize,
                 40.0F, 8.0F, 8, 8, 64, 64, alpha);

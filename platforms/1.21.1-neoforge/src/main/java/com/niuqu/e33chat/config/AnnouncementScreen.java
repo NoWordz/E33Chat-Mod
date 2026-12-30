@@ -11,7 +11,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class AnnouncementScreen extends EcScreen {
-    private static boolean checked;
+    private static AnnouncementFeed feed;
+    private static long checkedId = -1;
+
+    private static AnnouncementFeed feed(Minecraft mc) {
+        if (feed == null) {
+            var assets = new ClientAssets(mc.gameDirectory.toPath());
+            feed = new AnnouncementFeed(assets);
+        }
+        feed.refresh();
+        return feed;
+    }
     private final Screen parent;
     private final Announcement notice;
     private final List<Row> rows = new ArrayList<>();
@@ -29,20 +39,28 @@ public final class AnnouncementScreen extends EcScreen {
     private int x, y, w, h, scroll, capacity;
     private boolean failed, armed;
 
+    public static void open(Screen parent) {
+        var mc = Minecraft.getInstance();
+        mc.setScreen(new AnnouncementScreen(parent, feed(mc).notice()));
+    }
+
     public static void check(Minecraft mc) {
-        if (checked || mc.getOverlay() != null) return;
+        if (mc.getOverlay() != null) return;
         if (!migrated && mc.screen instanceof TitleScreen) {
             migrate(mc);
             migrated = true;
+            feed(mc);
         }
         if (!(mc.screen instanceof com.niuqu.e33chat.render.ChatBubbleScreen chat)) return;
         if (!migrated) {
             migrate(mc);
             migrated = true;
         }
-        checked = true;
-        var assets = new ClientAssets(mc.gameDirectory.toPath());
-        var notice = new Announcement(assets.receipt());
+        var source = feed(mc);
+        if (source.loading()) return;
+        var notice = source.notice();
+        if (checkedId == notice.id()) return;
+        checkedId = notice.id();
         if (!notice.read()) mc.setScreen(new AnnouncementScreen(chat, notice));
     }
 
@@ -71,8 +89,11 @@ public final class AnnouncementScreen extends EcScreen {
         rows.clear();
         pressedLink = -1;
         armed = false;
-        for (String key : Announcement.LINES) {
+        armedAction = null;
+        String language = minecraft.getLanguageManager().getSelected();
+        for (String key : Announcement.lines(language)) {
             String text = key.equals("space") ? "" : Component.translatable("e33chat.announcement." + key).getString();
+            text = notice.text(language, key, text);
             for (String line : Announcement.wrap(text, w - 36, value -> UiLabel.labelWidth(value, Style.LABEL)))
                 rows.add(Row.of(key, line));
         }
@@ -83,6 +104,14 @@ public final class AnnouncementScreen extends EcScreen {
     }
 
     private static long now() { return System.nanoTime() / 1_000_000L; }
+    private String sponsorLabel() {
+        return Announcement.sponsorLabel(minecraft.getLanguageManager().getSelected());
+    }
+
+    private boolean overSponsor(double mx, double my) {
+        return !sponsorLabel().isEmpty() && mx >= x+6 && mx < x+102 && my >= y+h-26 && my < y+h-6;
+    }
+
     private boolean over(double mx, double my) {
         return mx >= x+w-102 && mx < x+w-6 && my >= y+h-26 && my < y+h-6;
     }
@@ -127,10 +156,13 @@ public final class AnnouncementScreen extends EcScreen {
             int top = y+32+scroll*capacity*15/rows.size();
             RoundRectRenderer.inset(g, x+w-11, top, x+w-9, top+capacity*capacity*15/rows.size(), 1, c.scrollbar());
         }
-        if (failed) UiLabel.draw(g, Component.translatable("e33chat.announcement.error").getString(), Style.LABEL, x+14, y+h-16, w-122, c.textPrimary(), false);
+        String sponsor = sponsorLabel();
+        if (!sponsor.isEmpty()) {
+            action(g, c, "sponsor", sponsor, x+6, y+h-26, 96, 20, overSponsor(mx,my), false, 0xff946ce6);
+        }
+        if (failed) UiLabel.draw(g, Component.translatable("e33chat.announcement.error").getString(), Style.LABEL, x+(sponsor.isEmpty() ? 14 : 110), y+h-16, w-(sponsor.isEmpty() ? 122 : 218), c.textPrimary(), false);
         notice.shown(now());
         int left = notice.remaining(now());
-        armedAction = armed ? "ok" : null;
         if (left==0) action(g, c, "ok", Component.translatable("e33chat.announcement.ok").getString(), x+w-102, y+h-26, 96, 20, over(mx,my), true);
         else {
             RoundRectRenderer.control(g, x+w-102, y+h-26, x+w-6, y+h-6, UiFeedback.Family.ACTION.radius, c.action(0));
@@ -145,8 +177,8 @@ public final class AnnouncementScreen extends EcScreen {
     @Override protected boolean logicalClicked(double mx, double my, int b) {
         if (b!=0) return false;
         armed = over(mx,my) && notice.remaining(now())==0;
-        armedAction = armed ? "ok" : null;
-        if (armed) feedback.press("ok", net.minecraft.Util.getMillis());
+        armedAction = armed ? "ok" : overSponsor(mx,my) ? "sponsor" : null;
+        if (armedAction != null) feedback.press(armedAction, net.minecraft.Util.getMillis());
         pressedLink = row(mx,my);
         return true;
     }
@@ -155,6 +187,7 @@ public final class AnnouncementScreen extends EcScreen {
         int i = pressedLink;
         pressedLink = -1;
         if (i>=0 && i==row(mx,my)) net.minecraft.Util.getPlatform().openUri(java.net.URI.create(rows.get(i).url));
+        if ("sponsor".equals(armedAction) && overSponsor(mx,my)) net.minecraft.Util.getPlatform().openUri(Announcement.SPONSOR_URL);
         if (armed && over(mx,my)) confirm();
         armed = false;
         armedAction = null;

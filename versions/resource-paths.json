@@ -27,6 +27,10 @@
     "1.21.1-fabric": {
       "shaders_root": "assets/minecraft/shaders/core",
       "lang_root": "assets/e33chat/lang"
+    },
+    "1.21.11-fabric": {
+      "shaders_root": "assets/minecraft/shaders/core",
+      "lang_root": "assets/e33chat/lang"
     }
   }
 }

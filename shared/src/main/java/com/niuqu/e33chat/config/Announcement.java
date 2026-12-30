@@ -4,7 +4,24 @@ import java.nio.file.*;
 import java.io.IOException;
 
 public final class Announcement {
-    public static final java.util.List<String> LINES = java.util.List.of("intro", "ui", "font", "themes", "changes", "issues", "qq", "space", "atom");
+    public static final java.util.List<String> LINES = java.util.List.of("intro", "ui", "font", "themes", "contacts", "images", "history", "fixes", "changes", "issues", "qq", "space", "atom");
+
+    private static final java.util.List<String> NON_CHINESE_LINES =
+            LINES.stream().filter(key -> !key.equals("qq")).toList();
+
+    public static java.util.List<String> lines(String language) {
+        return language.startsWith("zh_") ? LINES : NON_CHINESE_LINES;
+    }
+
+    public static final java.net.URI SPONSOR_URL = java.net.URI.create("https://afdian.com/a/e33epus");
+
+    public static String sponsorLabel(String language) {
+        return switch (language) {
+            case "zh_cn" -> "赞助";
+            case "zh_tw", "zh_hk" -> "贊助";
+            default -> "";
+        };
+    }
 
     public static String link(String key) {
         return switch (key) {
@@ -39,10 +56,29 @@ public final class Announcement {
     }
 
     private final Path receipt;
+    private final AnnouncementFeed.Edition edition;
     private long start;
     private boolean visible;
-    public Announcement(Path receipt) { this.receipt = receipt; }
-    public boolean read() { return Files.isRegularFile(receipt); }
+    public Announcement(Path receipt) { this(receipt, AnnouncementFeed.BUNDLED); }
+    Announcement(Path receipt, AnnouncementFeed.Edition edition) {
+        this.receipt = receipt;
+        this.edition = edition;
+    }
+    public long id() { return edition.id(); }
+    public String text(String language, String key, String local) {
+        return edition.text(language, key, local);
+    }
+    public boolean read() {
+        if (!Files.isRegularFile(receipt)) return false;
+        try (var in = Files.newInputStream(receipt)) {
+            byte[] data = in.readNBytes(20);
+            if (data.length == 0) return id() == 0;
+            return Long.parseLong(new String(data, java.nio.charset.StandardCharsets.US_ASCII)) >= id();
+        } catch (IOException | NumberFormatException e) {
+            System.getLogger(Announcement.class.getName()).log(System.Logger.Level.WARNING, "Cannot read announcement receipt", e);
+            return false;
+        }
+    }
     public void shown(long now) {
         if (!visible) { visible = true; start = now; }
     }
@@ -51,8 +87,18 @@ public final class Announcement {
     }
     public boolean confirm(long now) throws IOException {
         if (remaining(now) != 0) return false;
-        Files.createDirectories(receipt.getParent());
-        if (!read()) Files.createFile(receipt);
+        if (!read()) save(receipt, Long.toString(id()).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
         return true;
+    }
+
+    static void save(Path file, byte[] data) throws IOException {
+        Files.createDirectories(file.getParent());
+        Path temp = Files.createTempFile(file.getParent(), "announcement-", ".tmp");
+        try {
+            Files.write(temp, data);
+            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
     }
 }
