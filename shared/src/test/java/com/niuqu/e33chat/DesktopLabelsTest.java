@@ -90,14 +90,26 @@ class DesktopLabelsTest {
                 return new java.io.ByteArrayInputStream(new byte[]{1, 2, 3});
             });
             broken.add("emoji/1f93c_1f3fb.png", () -> new java.io.ByteArrayInputStream(new byte[0]));
+            clearPack();
+            var fallback = new DesktopLabels<BufferedImage>(image -> image, image -> {});
+            var reference = new java.util.HashMap<Integer, int[]>();
+            for (int size : new int[]{16, 20}) {
+                int side = size * 4;
+                var image = fallback.get("😀", DesktopLabels.Style.EMOJI, size, 4).texture();
+                reference.put(size, image.getRGB(0, 0, side, side, null, 0, side));
+            }
+            fallback.clear();
             broken.apply();
             assertDoesNotThrow(() -> { labels.get(wrestlers, DesktopLabels.Style.EMOJI, 16, 4); });
             assertFalse(DesktopLabels.composed(wrestlers));
             for (int size : new int[]{16, 20}) {
-                int center = size * 2;
-                int pixel = labels.get("😀", DesktopLabels.Style.EMOJI, size, 4).texture().getRGB(center, center);
-                assertEquals(255, pixel >>> 24);
-                assertNotEquals(0xff12ab45, pixel);
+                // The system glyph can have a transparent center. Compare the entire fallback raster.
+                int side = size * 4;
+                var image = labels.get("😀", DesktopLabels.Style.EMOJI, size, 4).texture();
+                int[] pixels = image.getRGB(0, 0, side, side, null, 0, side);
+                assertArrayEquals(reference.get(size), pixels);
+                assertTrue(Arrays.stream(pixels).anyMatch(pixel -> (pixel >>> 24) == 255));
+                assertTrue(Arrays.stream(pixels).noneMatch(pixel -> pixel == 0xff12ab45));
             }
             assertEquals(1, attempts.get());
             labels.clear();

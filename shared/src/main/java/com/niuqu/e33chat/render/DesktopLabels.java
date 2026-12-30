@@ -289,13 +289,18 @@ public final class DesktopLabels<T> {
             try {
                 prepare(g);
                 g.setColor(new Color(key.ink()));
-                if (emoji && composed) {
-                    var icon = SequenceEmoji.find(text, available);
-                    if (icon != null) icon.draw(g, scale, scale + icon.getAscent());
-                    else layout.draw(g, scale, baseline);
+                // Shaping may have rejected a corrupt pack entry since the initial lookup.
+                var icon = emoji && composed ? SequenceEmoji.find(text, available) : null;
+                if (icon != null) {
+                    icon.draw(g, scale, scale + icon.getAscent());
                 } else if (emoji) {
                     Shape shape = layout.getOutline(null);
                     var bounds = shape.getBounds2D();
+                    // Bitmap-only emoji faces can advertise a glyph without providing an AWT outline.
+                    if (bounds.isEmpty() && desktop.canDisplayUpTo(text) < 0) {
+                        shape = new TextLayout(text, desktop.deriveFont(font.getSize2D()), context).getOutline(null);
+                        bounds = shape.getBounds2D();
+                    }
                     if (bounds.isEmpty() || available <= 0) return null;
                     double factor = available / Math.max(bounds.getWidth(), bounds.getHeight());
                     g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);

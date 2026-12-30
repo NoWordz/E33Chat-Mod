@@ -55,6 +55,14 @@ jobs:
           java-version: "${{ matrix.java }}"
           distribution: temurin
 
+      - name: Install CJK fonts for glyph atlas pixel tests
+        run: |
+          if ! fc-list :lang=zh | grep .; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fi
+          fc-list :lang=zh | grep .
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
